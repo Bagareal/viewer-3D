@@ -1,0 +1,441 @@
+// Moving parts. A group is a set of parts that move together (a door with its handle and screws, a
+// shelf, a drawer), chosen on the model with clicks or a rectangle. Each group can move like a door on
+// its hinge, a flap, a drawer, or freely with a 3D handle, by an amount from 0 (at rest) to 1 (fully
+// moved). The amount set in the Model tab is used by everything: the view, the packshot, the photo,
+// the masks. In the video each keyframe can have its own amount, and the parts move with the camera.
+// Groups and moves are kept per file name, in this browser.
+// Everything is computed in the model's own axes, so it holds whatever the orientation of the product.
+import { THREE, renderer, scene, cam, ctr, floor, invalidate, afterDraw } from './viewer.js';
+import { model, units, unitOf, meshList, tint, applyMaterials, refreshChecks, applyExplode } from './model.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+
+const V = THREE.Vector3, AX = ['x', 'y', 'z'];
+// Directions a drawer can slide, in the model's axes.
+const DIRS = [['x', 1], ['x', -1], ['y', 1], ['y', -1], ['z', 1], ['z', -1]];
+export const KINDS = ['none', 'hinge', 'flap', 'slide', 'free'];
+
+// g: { name, meshes, roots, kind, ax: { u, n, w }, side, out, angle, dist, dir, free: { p, ax, ang, off },
+//      amount, keys: [amount per keyframe or null], hidden, cur (amount shown now), m (cached motion) }
+export const groups = [];
+const rest = new Map(); // mesh -> [position, quaternion] at rest (after the exploded view)
+let fileKey = null;
+const GKEY = 'viewer3d.groups.';
+export const changed = []; // callbacks when the groups change (interface)
+const notify = () => changed.forEach(f => f());
+
+// ---------- boxes in the model's axes
+const _m4 = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _b = new THREE.Box3();
+function localBox(meshes, out = new THREE.Box3()) {
+  out.makeEmpty(); if (!model) return out;
+  _mi.copy(model.matrixWorld).invert();
+  for (const m of meshes) {
+    if (!m.geometry?.boundingBox) continue;
+    _m4.multiplyMatrices(_mi, m.matrixWorld); out.union(_b.copy(m.geometry.boundingBox).applyMatrix4(_m4));
+  }
+  return out;
+}
+const diagOf = b => b.isEmpty() ? 0 : b.getSize(new V()).length();
+const unitVec = k => { const v = new V(); v[k] = 1; return v; };
+// The scene's up and front, in the model's axes, rounded to the nearest axis.
+function frameAxes() {
+  const q = model.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const up = new V(0, 1, 0).applyQuaternion(q), fr = new V(0, 0, 1).applyQuaternion(q);
+  const big = (v, not) => AX.filter(k => k !== not).reduce((b, c) => Math.abs(v[c]) > Math.abs(v[b]) ? c : b);
+  const u = big(up), f = big(fr, u);
+  return { u, us: Math.sign(up[u]) || 1, f, fs: Math.sign(fr[f]) || 1 };
+}
+
+// ---------- applying the amounts
+const _P = new THREE.Matrix4(), _Pi = new THREE.Matrix4(), _L = new THREE.Matrix4(), _s = new V();
+function roots(meshes) {
+  const set = new Set(meshes);
+  return meshes.filter(m => { for (let p = m.parent; p && p !== model; p = p.parent) if (set.has(p)) return false; return true; });
+}
+// Matrix of a group's move at amount a, in the model's axes.
+function motionMatrix(g, a) {
+  const m = g.m; if (!m) return null;
+  const M = new THREE.Matrix4().makeTranslation(m.offset.x * a, m.offset.y * a, m.offset.z * a);
+  if (m.angle) {
+    M.multiply(new THREE.Matrix4().makeTranslation(m.pivot.x, m.pivot.y, m.pivot.z));
+    M.multiply(new THREE.Matrix4().makeRotationAxis(m.axis, m.angle * a));
+    M.multiply(new THREE.Matrix4().makeTranslation(-m.pivot.x, -m.pivot.y, -m.pivot.z));
+  }
+  return M;
+}
+function toRest(g) { g.meshes.forEach(m => { const r = rest.get(m); if (r) { m.position.copy(r[0]); m.quaternion.copy(r[1]); } }); g.roots.forEach(m => m.updateMatrixWorld(true)); }
+// Sets every group at the amount given by fn(g). quiet: no redraw (used while measuring).
+function setAmounts(fn, quiet) {
+  if (!model || !groups.length) return;
+  if (groups.some(g => g.kind !== 'none' && !g.m)) { groups.forEach(toRest); groups.forEach(g => { if (g.kind !== 'none' && !g.m) g.m = computeMotion(g); }); }
+  model.updateWorldMatrix(true, false);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  for (const g of groups) {
+    const a = Math.max(0, Math.min(1, fn(g) ?? 0)); g.cur = a;
+    toRest(g);
+    const M = g.kind !== 'none' && a > 0 ? motionMatrix(g, a) : null;
+    if (!M) continue;
+    for (const m of g.roots) {
+      m.parent.updateWorldMatrix(true, false);
+      _P.multiplyMatrices(inv, m.parent.matrixWorld); _Pi.copy(_P).invert();
+      _L.compose(m.position, m.quaternion, m.scale).premultiply(_P).premultiply(M).premultiply(_Pi);
+      _L.decompose(m.position, m.quaternion, _s);
+      m.updateMatrixWorld(true);
+    }
+  }
+  if (!quiet) invalidate();
+}
+// Called by model.js after the exploded view: the parts are at rest, remember them, then move the groups.
+export function applyPoses() {
+  rest.clear();
+  groups.forEach(g => g.meshes.forEach(m => rest.set(m, [m.position.clone(), m.quaternion.clone()])));
+  setAmounts(g => g.amount);
+  placeProxy();
+}
+// Runs fn with every group at rest, then puts them back as they were (to measure the product).
+export function atRest(fn) {
+  if (!model || !groups.length) return fn();
+  const was = new Map(groups.map(g => [g, g.cur ?? g.amount]));
+  setAmounts(() => 0, true);
+  try { return fn(); } finally { setAmounts(g => was.get(g), true); }
+}
+// Amounts of the Model tab (used by the packshot, the photo and everywhere outside the video).
+export function partsStatic() { setAmounts(g => g.amount); placeProxy(); }
+// What is shown now, to put it back later (keyframe pictures).
+export function keepParts() { const was = new Map(groups.map(g => [g, g.cur ?? g.amount])); return () => setAmounts(g => was.get(g)); }
+
+// ---------- the video: an amount per keyframe
+// s: position among the keyframes (0 = the first, n = the last). A keyframe without its own amount
+// (null) is in between the keyframes around it; the first one defaults to the Model tab's amount,
+// the last ones keep the amount of the keyframe before them.
+export function valueAt(g, s, n) {
+  const v = g.keys; let pi = 0, pa = v[0] ?? g.amount;
+  if (s <= 0) return pa;
+  for (let i = 1; i <= n; i++) {
+    const a = v[i]; if (a == null) continue;
+    if (s <= i) return pa + (a - pa) * (s - pi) / (i - pi);
+    pi = i; pa = a;
+  }
+  return pa;
+}
+export const moving = () => groups.filter(g => g.kind !== 'none');
+export function partsAt(s, n) { if (moving().length) setAmounts(g => valueAt(g, s, n)); }
+export function setKey(g, i, a) { while (g.keys.length <= i) g.keys.push(null); g.keys[i] = a; save(); }
+// Keyframes added, removed or moved in the video: the amounts follow their keyframe.
+export function keysInsert(i) { groups.forEach(g => { if (g.keys.length > i) g.keys.splice(i, 0, null); }); save(); }
+export function keysRemove(i) { groups.forEach(g => { if (g.keys.length > i) g.keys.splice(i, 1); }); save(); }
+export function keysMove(from, to) {
+  groups.forEach(g => { while (g.keys.length <= Math.max(from, to)) g.keys.push(null); const [k] = g.keys.splice(from, 1); g.keys.splice(to, 0, k); });
+  save();
+}
+// What the keyframe pictures depend on.
+export const partsSig = () => JSON.stringify(groups.map(g => [g.kind, g.amount, g.keys, g.angle, g.dist, g.dir, g.side, g.out, g.free, g.hidden, g.meshes.length]));
+
+// ---------- how each kind moves
+const mainOf = g => {
+  let best = null, bd = -1;
+  new Set(g.meshes.map(unitOf)).forEach(u => { const d = diagOf(localBox(u)); if (d > bd) { bd = d; best = u; } });
+  return best || g.meshes;
+};
+const bodyOf = g => { const set = new Set(g.meshes); return meshList.filter(m => m.visible && !set.has(m)); };
+// First guess of the hinge side, the opening direction or the drawer's direction (model at rest).
+function autoParams(g, kind) {
+  const A = frameAxes(), hz = AX.filter(k => k !== A.u);
+  const main = mainOf(g), Bm = localBox(main), Bg = localBox(g.meshes);
+  let Bb = localBox(bodyOf(g)); if (Bb.isEmpty()) Bb = Bg.clone();
+  const sm = Bm.getSize(new V()), cm = Bm.getCenter(new V()), cb = Bb.getCenter(new V()), diag = diagOf(Bm);
+  const n = sm[hz[0]] <= sm[hz[1]] ? hz[0] : hz[1], w = hz.find(k => k !== n); // a door is thin along n
+  const d = cm[n] - cb[n];
+  const out = Math.abs(d) > diag * 1e-3 ? Math.sign(d) : n === A.f ? A.fs : 1;
+  g.ax = { u: A.u, n, w };
+  if (kind === 'hinge') {
+    // the hinge side: where the hinges are (small parts holding the door and the body), else the
+    // side away from the handle, else the outer edge of the body
+    let side = 0;
+    const gset = new Set(g.meshes), tol = diagOf(Bb) * .003, gb = Bg.clone().expandByScalar(tol);
+    const hints = [];
+    units.forEach(u => {
+      if (u.some(m => gset.has(m)) || !u.some(m => m.visible)) return;
+      const b = localBox(u); if (diagOf(b) > diag * .35 || !gb.intersectsBox(b)) return;
+      hints.push(b.getCenter(new V())[w]);
+    });
+    if (hints.length) side = Math.sign(hints.reduce((a, b) => a + b, 0) / hints.length - cm[w]);
+    if (!side) {
+      const handle = [...new Set(g.meshes.map(unitOf))].filter(u => u !== main).map(u => localBox(u)).filter(b => diagOf(b) < diag * .5);
+      if (handle.length) { const c = handle.reduce((a, b) => a + b.getCenter(new V())[w], 0) / handle.length; if (Math.abs(c - cm[w]) > sm[w] * .1) side = -Math.sign(c - cm[w]); }
+    }
+    if (!side) side = Bb.max[w] - Bm.max[w] < Bm.min[w] - Bb.min[w] ? 1 : -1;
+    Object.assign(g, { side, out });
+  } else if (kind === 'flap') {
+    Object.assign(g, { side: -A.us, out }); // hinge at the bottom: falls open towards the front
+  } else if (kind === 'slide') {
+    // the side where the drawer is flush with the body (its front), the scene's front first
+    let best = -1, gap = Infinity;
+    DIRS.forEach(([k, s], i) => {
+      if (k === A.u) return;
+      const gp = s > 0 ? Bb.max[k] - Bg.max[k] : Bg.min[k] - Bb.min[k], pref = k === A.f && s === A.fs ? -diag * .02 : 0;
+      if (gp + pref < gap) { gap = gp + pref; best = i; }
+    });
+    g.dir = best < 0 ? 4 : best;
+  }
+}
+// Pivot, axis, angle (radians) and offset of the move at 100%, in the model's axes (model at rest).
+function computeMotion(g) {
+  const zero = { pivot: new V(), axis: new V(0, 1, 0), angle: 0, offset: new V() };
+  if (g.kind === 'free') {
+    const f = g.free; return { pivot: new V(...f.p), axis: new V(...f.ax).normalize(), angle: f.ang, offset: new V(...f.off) };
+  }
+  const Bm = localBox(mainOf(g)), Bg = localBox(g.meshes); if (Bm.isEmpty()) return zero;
+  if (g.kind === 'slide') {
+    const [k, s] = DIRS[g.dir] || DIRS[4], off = new V(); off[k] = s * g.dist * Bg.getSize(new V())[k];
+    return { ...zero, offset: off };
+  }
+  const { u, n, w } = g.ax, c = Bm.getCenter(new V()), p = c.clone();
+  const hinge = g.kind === 'hinge', along = hinge ? w : u; // the edge the door turns on
+  p[along] = g.side > 0 ? Bm.max[along] : Bm.min[along];
+  p[n] = g.out > 0 ? Bm.max[n] : Bm.min[n];
+  const axis = unitVec(hinge ? u : w), r = c.clone().sub(p), sgn = Math.sign(new V().crossVectors(axis, r)[n] * g.out) || 1;
+  return { pivot: p, axis, angle: sgn * g.angle * Math.PI / 180, offset: new V() };
+}
+
+// ---------- groups
+const NEW = { kind: 'none', side: 1, out: 1, angle: 100, dist: .75, dir: 4, amount: 0, hidden: false };
+function makeGroup(name, meshes) { return { ...NEW, name, meshes, roots: roots(meshes), keys: [], free: null, ax: null, cur: 0, m: null }; }
+// Meshes taken by a group leave the group they were in (one mesh, one group); empty groups go away.
+function claim(meshes, keep) {
+  const set = new Set(meshes);
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i]; if (g === keep) continue;
+    if (g.meshes.some(m => set.has(m))) { g.meshes = g.meshes.filter(m => !set.has(m)); g.roots = roots(g.meshes); g.m = null; if (!g.meshes.length) groups.splice(i, 1); }
+  }
+}
+// Recomputes after a change of meshes or move: back through the exploded view, which moves the groups again.
+function rebuild() { groups.forEach(g => { g.m = null; }); applyExplode(); save(); notify(); }
+export function setKind(g, kind) {
+  if (kind === 'flap' && g.kind !== 'flap') g.angle = 90; // a flap falls open flat, a door opens a bit past square
+  if (kind === 'hinge' && g.kind !== 'hinge') g.angle = 100;
+  g.kind = 'none'; g.m = null; // measured at rest, before it moves the new way
+  if (kind === 'free') g.free ??= atRest(() => ({ p: localBox(g.meshes).getCenter(new V()).toArray(), ax: [0, 1, 0], ang: 0, off: [0, 0, 0] }));
+  else if (kind !== 'none') atRest(() => autoParams(g, kind));
+  g.kind = kind;
+  if (kind !== 'none' && g.amount === 0) g.amount = 1;
+  rebuild();
+}
+export function setParam(g, key, v) { g[key] = v; g.m = null; rebuild(); }
+export function flip(g, key) {
+  if (key === 'dir') g.dir = (g.dir + 1) % DIRS.length;
+  else g[key] = -g[key];
+  g.m = null; rebuild();
+}
+export function setAmount(g, a) { g.amount = a; partsStatic(); save(); }
+export function restAll() { groups.forEach(g => { g.amount = 0; }); partsStatic(); save(); notify(); }
+export function removeGroup(g) { const i = groups.indexOf(g); if (i < 0) return; if (g.hidden) g.meshes.forEach(m => { m.visible = true; }); groups.splice(i, 1); if (gizmoFor === g) showGizmo(null); rebuild(); refreshChecks(); }
+export function setHidden(g, h) { g.hidden = h; g.meshes.forEach(m => { m.visible = !h; }); refreshChecks(); save(); notify(); }
+export const groupOf = m => groups.find(g => g.meshes.includes(m)) || null;
+
+// ---------- choosing the parts of a group
+// sel.units: parts in the group being made; sel.maybe: parts touching it that also hold on to a big
+// part left out (a hinge, a screw into the side panel): purple, added only when asked.
+export const sel = { on: false, tool: 'click', visibleOnly: true, attach: true, units: new Set(), maybe: new Set(), editing: null };
+const showTint = () => { tint.clear(); sel.maybe.forEach(u => u.forEach(m => tint.set(m, 'maybe'))); sel.units.forEach(u => u.forEach(m => tint.set(m, 'sel'))); applyMaterials(); notify(); };
+const visibleUnit = u => u.some(m => m.visible && (m.userData.op ?? 1) >= .5);
+export function startSelect(g = null) {
+  sel.on = true; sel.editing = g; sel.units = new Set(g ? g.meshes.map(unitOf) : []); sel.maybe = new Set();
+  showTint();
+}
+export function endSelect() { sel.on = false; sel.editing = null; sel.units.clear(); sel.maybe.clear(); tint.clear(); applyMaterials(); notify(); }
+// Small parts holding on to the chosen ones (screws, a handle on its screws), chain after chain.
+// A part is taken when it is much smaller than the chosen part it touches and touches no big part
+// left out of the group; when it also touches one (a hinge, a screw into the frame) it is unsure.
+function attach(seeds) {
+  atRest(() => {
+    const info = new Map(units.map(u => { const b = localBox(u); return [u, { b, d: diagOf(b) }]; }));
+    let all = new THREE.Box3(); info.forEach(i => all.union(i.b));
+    const tol = diagOf(all) * .003, touch = (a, b) => a.b.min.x <= b.b.max.x + tol && a.b.max.x >= b.b.min.x - tol && a.b.min.y <= b.b.max.y + tol && a.b.max.y >= b.b.min.y - tol && a.b.min.z <= b.b.max.z + tol && a.b.max.z >= b.b.min.z - tol;
+    let frontier = seeds.map(u => ({ u, ref: info.get(u).d }));
+    for (let it = 0; it < 6 && frontier.length; it++) {
+      const next = [];
+      for (const c of units) {
+        if (sel.units.has(c) || !visibleUnit(c)) continue;
+        const ci = info.get(c);
+        const host = frontier.find(f => ci.d <= f.ref * .35 && touch(ci, info.get(f.u)));
+        if (!host) continue;
+        const big = units.some(o => o !== c && !sel.units.has(o) && visibleUnit(o) && info.get(o).d > host.ref * .35 && touch(ci, info.get(o)));
+        if (big) { sel.maybe.add(c); continue; }
+        sel.units.add(c); sel.maybe.delete(c); next.push({ u: c, ref: host.ref });
+      }
+      frontier = next;
+    }
+  });
+}
+// A click on a part: in the group or out of it.
+export function toggleMesh(mesh) {
+  const u = unitOf(mesh);
+  if (sel.units.has(u)) sel.units.delete(u);
+  else { sel.units.add(u); sel.maybe.delete(u); if (sel.attach) attach([u]); }
+  showTint();
+}
+// A name clicked in the parts list: all its meshes in or out.
+export function toggleMeshes(meshes) {
+  const us = [...new Set(meshes.map(unitOf))], on = !us.every(u => sel.units.has(u));
+  us.forEach(u => { if (on) { sel.units.add(u); sel.maybe.delete(u); } else sel.units.delete(u); });
+  if (on && sel.attach) attach(us);
+  showTint();
+}
+export function addMaybe() { sel.maybe.forEach(u => sel.units.add(u)); sel.maybe.clear(); showTint(); }
+// Rectangle on the view (client coordinates): the parts lying fully inside it; with visibleOnly, only
+// those that can be seen there (not the back panel behind a door).
+export function rectSelect(x0, y0, x1, y1) {
+  if (!model) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  const L = Math.min(x0, x1), R = Math.max(x0, x1), T = Math.min(y0, y1), B = Math.max(y0, y1);
+  model.updateWorldMatrix(true, true);
+  const inside = units.filter(u => {
+    if (!visibleUnit(u) || sel.units.has(u)) return false;
+    const b = localBox(u); if (b.isEmpty()) return false;
+    for (let i = 0; i < 8; i++) {
+      const p = new V(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(model.matrixWorld).project(cam);
+      if (p.z > 1 || p.z < -1) return false;
+      const x = r.left + (p.x + 1) / 2 * r.width, y = r.top + (1 - p.y) / 2 * r.height;
+      if (x < L || x > R || y < T || y > B) return false;
+    }
+    return true;
+  });
+  const seen = sel.visibleOnly ? seenIn(L - r.left, T - r.top, R - r.left, B - r.top) : null;
+  const got = seen ? inside.filter(u => seen.has(u)) : inside;
+  got.forEach(u => { sel.units.add(u); sel.maybe.delete(u); });
+  if (got.length && sel.attach) attach(got);
+  showTint();
+}
+// Parts seen inside a rectangle of the canvas (CSS pixels): each part drawn in its own colour, off screen.
+function seenIn(x0, y0, x1, y1) {
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2()), el = renderer.domElement;
+  const kx = size.x / el.clientWidth, ky = size.y / el.clientHeight;
+  const px = Math.max(0, Math.floor(x0 * kx)), py = Math.max(0, Math.floor(size.y - y1 * ky));
+  const w = Math.min(size.x - px, Math.ceil((x1 - x0) * kx)), h = Math.min(size.y - py, Math.ceil((y1 - y0) * ky));
+  const seen = new Set(); if (w < 1 || h < 1) return seen;
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y), was = new Map(), mats = [], off = [];
+  const bg = scene.background, wasFloor = floor.visible, ov = scene.overrideMaterial;
+  units.forEach((u, i) => {
+    const id = i + 1, mat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, uniforms: { c: { value: new V((id >> 16 & 255) / 255, (id >> 8 & 255) / 255, (id & 255) / 255) } },
+      vertexShader: 'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: 'uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}'
+    });
+    mats.push(mat);
+    u.forEach(m => { was.set(m, m.material); m.material = mat; if (m.visible && (m.userData.op ?? 1) < .5) { m.visible = false; off.push(m); } });
+  });
+  const buf = new Uint8Array(w * h * 4);
+  try {
+    scene.background = null; floor.visible = false; scene.overrideMaterial = null;
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
+    renderer.readRenderTargetPixels(rt, px, py, w, h, buf);
+  } finally {
+    renderer.setRenderTarget(null); scene.background = bg; floor.visible = wasFloor; scene.overrideMaterial = ov;
+    was.forEach((m, o) => { o.material = m; }); off.forEach(m => { m.visible = true; });
+    mats.forEach(m => m.dispose()); rt.dispose(); invalidate();
+  }
+  const count = new Map();
+  for (let i = 0; i < buf.length; i += 4) if (buf[i + 3] === 255) { const id = buf[i] << 16 | buf[i + 1] << 8 | buf[i + 2]; count.set(id, (count.get(id) || 0) + 1); }
+  count.forEach((c, id) => { if (c >= 2 && units[id - 1]) seen.add(units[id - 1]); });
+  return seen;
+}
+// The chosen parts become a group (or the new parts of the group being edited).
+export function finishSelect(name) {
+  const meshes = [...sel.units].flat(); let g = sel.editing;
+  if (!meshes.length) { endSelect(); return null; }
+  claim(meshes, g);
+  if (g && groups.includes(g)) { g.meshes = meshes; g.roots = roots(meshes); g.m = null; }
+  else { g = makeGroup(name, meshes); groups.push(g); }
+  if (g.hidden) meshes.forEach(m => { m.visible = false; });
+  endSelect(); rebuild(); refreshChecks();
+  return g;
+}
+
+// ---------- free move: a 3D handle (arrows to move, rings to turn) on the group
+let tc = null, gizmoFor = null;
+const proxy = new THREE.Object3D(), gizmoScene = new THREE.Scene();
+gizmoScene.add(proxy);
+function ensureTc() {
+  if (tc) return;
+  tc = new TransformControls(cam, renderer.domElement); tc.setSize(.85); tc.setSpace('world');
+  gizmoScene.add(tc.getHelper());
+  tc.addEventListener('change', invalidate);
+  tc.addEventListener('dragging-changed', e => { ctr.enabled = !e.value; if (!e.value) { save(); notify(); } });
+  tc.addEventListener('objectChange', fromProxy);
+}
+// Drawn over the view only: never in the exported images.
+afterDraw.unshift(() => {
+  if (!tc || !tc.object) return;
+  renderer.autoClear = false; renderer.clearDepth();
+  try { renderer.render(gizmoScene, cam); } finally { renderer.autoClear = true; }
+});
+export const gizmoBusy = () => !!(tc && tc.object && (tc.dragging || tc.axis));
+export function showGizmo(g, mode) {
+  if (g && g.kind === 'free') {
+    ensureTc(); gizmoFor = g;
+    if (mode) tc.setMode(mode);
+    if (g.amount !== 1) { g.amount = 1; partsStatic(); notify(); }
+    placeProxy(); tc.attach(proxy);
+  } else { gizmoFor = null; if (tc) tc.detach(); }
+  invalidate();
+}
+export const gizmoMode = () => tc ? tc.mode : 'translate';
+function placeProxy() {
+  if (!gizmoFor || !model || !tc) return;
+  const f = gizmoFor.free, a = gizmoFor.cur ?? 1;
+  model.updateWorldMatrix(true, false);
+  proxy.position.copy(new V(...f.p).addScaledVector(new V(...f.off), a)).applyMatrix4(model.matrixWorld);
+  const mq = model.getWorldQuaternion(new THREE.Quaternion());
+  proxy.quaternion.copy(mq).multiply(new THREE.Quaternion().setFromAxisAngle(new V(...f.ax).normalize(), f.ang * a));
+  proxy.updateMatrixWorld(true);
+}
+function fromProxy() {
+  const g = gizmoFor; if (!g || !model) return;
+  const f = g.free, mq = model.getWorldQuaternion(new THREE.Quaternion());
+  const local = model.worldToLocal(proxy.position.clone());
+  f.off = local.sub(new V(...f.p)).toArray();
+  const q = mq.invert().multiply(proxy.quaternion).normalize();
+  if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+  const ang = 2 * Math.acos(Math.min(1, q.w)), sn = Math.sqrt(Math.max(0, 1 - q.w * q.w));
+  f.ang = sn < 1e-6 ? 0 : ang; f.ax = sn < 1e-6 ? [0, 1, 0] : [q.x / sn, q.y / sn, q.z / sn];
+  g.amount = 1; g.m = null; setAmounts(h => h === g ? 1 : h.cur ?? h.amount);
+}
+export function resetFree(g) { if (!g.free) return; g.free.ang = 0; g.free.ax = [0, 1, 0]; g.free.off = [0, 0, 0]; g.m = null; rebuild(); }
+
+// ---------- kept per file name, in this browser
+function save() {
+  if (!fileKey) return;
+  const idx = new Map(meshList.map((m, i) => [m, i]));
+  const data = groups.map(g => ({
+    name: g.name, meshes: g.meshes.map(m => idx.get(m)).filter(i => i != null), kind: g.kind, ax: g.ax, side: g.side, out: g.out,
+    angle: g.angle, dist: g.dist, dir: g.dir, free: g.free, amount: g.amount, keys: g.keys, hidden: g.hidden
+  }));
+  try { if (data.length) localStorage.setItem(GKEY + fileKey, JSON.stringify({ v: 1, groups: data })); else localStorage.removeItem(GKEY + fileKey); } catch (e) {}
+}
+const num = (v, d) => Number.isFinite(v) ? v : d;
+const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+// A new model: its groups, if this file name was opened before (called by model.js before the exploded view).
+export function loadGroups(name) {
+  if (sel.on) { sel.on = false; sel.editing = null; sel.units.clear(); sel.maybe.clear(); }
+  showGizmo(null); groups.length = 0; rest.clear(); fileKey = name;
+  let d = null; try { d = name && JSON.parse(localStorage.getItem(GKEY + name)); } catch (e) {}
+  (d && Array.isArray(d.groups) ? d.groups : []).forEach(s => {
+    const meshes = (Array.isArray(s.meshes) ? s.meshes : []).map(i => meshList[i]).filter(Boolean);
+    if (!meshes.length || typeof s.name !== 'string') return;
+    claim(meshes);
+    const g = makeGroup(s.name.slice(0, 40), meshes);
+    g.kind = KINDS.includes(s.kind) ? s.kind : 'none';
+    g.ax = s.ax && AX.includes(s.ax.u) && AX.includes(s.ax.n) && AX.includes(s.ax.w) ? s.ax : null;
+    if ((g.kind === 'hinge' || g.kind === 'flap') && !g.ax) g.kind = 'none';
+    g.side = num(s.side, 1) < 0 ? -1 : 1; g.out = num(s.out, 1) < 0 ? -1 : 1;
+    g.angle = num(s.angle, 100); g.dist = num(s.dist, .75); g.dir = Math.max(0, Math.min(5, num(s.dir, 4) | 0));
+    g.free = s.free && vec3(s.free.p) && vec3(s.free.ax) && vec3(s.free.off) && Number.isFinite(s.free.ang) ? s.free : null;
+    if (g.kind === 'free' && !g.free) g.kind = 'none';
+    g.amount = Math.max(0, Math.min(1, num(s.amount, 0)));
+    g.keys = Array.isArray(s.keys) ? s.keys.map(k => Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : null) : [];
+    g.hidden = !!s.hidden; if (g.hidden) meshes.forEach(m => { m.visible = false; });
+    groups.push(g);
+  });
+  if (groups.length) refreshChecks();
+  notify();
+}

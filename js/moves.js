@@ -7,6 +7,7 @@
 // t:  aimed point inside the product's box, [x, y, z] from 0 to 1 (moves made by hand); replaces ty
 import { THREE, sphere, fitDist, setCamera, cam, ctr } from './viewer.js';
 import { model, picked } from './model.js';
+import { atRest, partsAt } from './poses.js';
 
 export const MOVES = [
   { id: 'ORB-S', keys: [{ az: -30, el: 10 }, { az: 30, el: 10 }] },
@@ -22,7 +23,8 @@ export const MOVES = [
 ];
 const K = k => ({ az: 0, el: 10, d: 1, ty: .5, tx: 0, ...k });
 const box = new THREE.Box3();
-const refresh = () => { if (model) box.setFromObject(model); };
+// Measured with the moving parts at rest, so an opening door does not shift the framing.
+const refresh = () => { if (model) atRest(() => box.setFromObject(model)); };
 
 // Points inside the product's box as [x, y, z] from 0 to 1, so they fit any product.
 export function toBox(v) {
@@ -96,14 +98,16 @@ export function aimedPoints(move) {
   return move.keys.map((_, i) => { const p = at(move, i); shift(p); return p.target; });
 }
 
-export function goToKey(move, i) { refresh(); apply(at(move, i)); }
+// The camera and the moving parts at keyframe i.
+export function goToKey(move, i) { refresh(); apply(at(move, i)); partsAt(i, move.keys.length - 1); }
 
 // Same easing as the preview: slow start and end.
 const ease = p => p < .5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2;
 // Camera at progress p (0..1) of the whole move.
 export function moveAt(move, p) {
   if (p === 0) refresh();
-  apply(at(move, ease(p) * (move.keys.length - 1)));
+  const s = ease(p) * (move.keys.length - 1);
+  apply(at(move, s)); partsAt(s, move.keys.length - 1); // the parts move with the camera
 }
 
 let raf = 0;
@@ -116,7 +120,7 @@ export function play(move, done, from = 0, to = move.keys.length - 1, tick) {
   const n = to - from, T = 2200 * n, t0 = performance.now();
   const step = now => {
     const p = Math.min((now - t0) / T, 1), pos = from + ease(p) * n;
-    apply(at(move, pos)); tick?.(pos);
+    apply(at(move, pos)); partsAt(pos, move.keys.length - 1); tick?.(pos);
     if (p < 1) raf = requestAnimationFrame(step); else { raf = 0; done?.(); }
   };
   raf = requestAnimationFrame(step);

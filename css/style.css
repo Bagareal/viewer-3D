@@ -246,3 +246,25 @@ button.pick.on{background:var(--accent);color:var(--ink);border-color:var(--acce
 @media (prefers-reduced-motion:reduce){#frames .frame.flash{animation-duration:.01s}}
 #thumbFreeze{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
 #stage.thumbing>canvas:not(#gizmo){visibility:hidden}
+
+/* ---------- moving parts: groups (Model tab) and their amount per keyframe (Video) */
+#groups{display:flex;flex-direction:column;gap:4px}
+#groups:empty{display:none}
+.grprow{display:flex;gap:4px;align-items:center}
+.grprow input{flex:none;margin:0 2px}
+.grprow .go{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.grprow .go.on{border-color:var(--accent);color:var(--text)}
+.grprow .amt{flex:none;min-width:38px;text-align:right;color:var(--accent);font-size:11.5px;font-variant-numeric:tabular-nums}
+.grprow .del{flex:none;padding:6px 9px;color:var(--mute)}
+.grprow .del:hover{color:#ff8f7d;border-color:#ff8f7d}
+#grpSel{padding:10px;border:1px solid #3d8fe8;border-radius:10px;background:rgba(61,143,232,.07)}
+#grpSel h2{color:#7fb6f2}
+#grpEdit{padding:10px;border:1px solid var(--line2);border-radius:10px}
+#grpFlips button{flex:1;min-width:0;padding:6px 4px;font-size:11.5px}
+#stage.selecting canvas{cursor:cell}
+#selRect{position:absolute;z-index:2;pointer-events:none;border:1px dashed #7fb6f2;background:rgba(61,143,232,.14)}
+.vprow{display:flex;flex-direction:column;gap:4px;padding:6px 0;border-top:1px solid var(--line)}
+.vprow:first-child{border-top:none}
+.vprow .row{align-items:center}
+.vprow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vprow.isauto .val{color:var(--mute)}

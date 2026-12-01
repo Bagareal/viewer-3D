@@ -1,10 +1,15 @@
 // The loaded model: materials, parts list, exploded view, orientation and picking.
 import { THREE, AXES, view, holder, floor, sphere, place, invalidate, cam, renderer } from './viewer.js';
 import { t } from './i18n.js';
+import { applyPoses, loadGroups } from './poses.js';
 
 const $ = id => document.getElementById(id);
 const greyMat = new THREE.MeshStandardMaterial({ color: 0xbdbdbb, roughness: .6, metalness: 0, side: THREE.DoubleSide });
 const hiMat = new THREE.MeshStandardMaterial({ color: 0xe8a030, emissive: 0x5a3000, roughness: .5, side: THREE.DoubleSide });
+// While a group of moving parts is being chosen (poses.js): blue = in the group, purple = unsure (a hinge, a screw also holding a big part).
+const selMat = new THREE.MeshStandardMaterial({ color: 0x3d8fe8, emissive: 0x0a2a55, roughness: .5, side: THREE.DoubleSide });
+const maybeMat = new THREE.MeshStandardMaterial({ color: 0xb35ee6, emissive: 0x3a1060, roughness: .5, side: THREE.DoubleSide });
+export const tint = new Map(); // mesh -> 'sel' | 'maybe'
 
 export let model = null;
 export let picked = null; // last part clicked on the model (detail aimed by the camera moves)
@@ -25,7 +30,7 @@ function faded(m, base) {
   c.transparent = true; c.opacity = base.opacity * op; c.depthWrite = false;
   return c;
 }
-const matOf = m => faded(m, lit.has(m) ? hiMat : view.colors && m.userData.orig ? m.userData.orig : greyMat);
+const matOf = m => faded(m, lit.has(m) ? hiMat : tint.get(m) === 'sel' ? selMat : tint.get(m) === 'maybe' ? maybeMat : view.colors && m.userData.orig ? m.userData.orig : greyMat);
 export function applyMaterials() { if (model) model.traverse(o => { if (o.isMesh) o.material = matOf(o); }); invalidate(); }
 function highlight(meshes, on) { meshes.forEach(m => { on ? lit.add(m) : lit.delete(m); m.material = matOf(m); }); invalidate(); }
 
@@ -33,7 +38,7 @@ function dispose(obj) {
   const mats = new Set();
   obj.traverse(o => {
     if (o.geometry) o.geometry.dispose();
-    [o.material, o.userData.orig].flat().forEach(m => { if (m && m !== greyMat && m !== hiMat) mats.add(m); });
+    [o.material, o.userData.orig].flat().forEach(m => { if (m && m !== greyMat && m !== hiMat && m !== selMat && m !== maybeMat) mats.add(m); });
     fades.get(o)?.forEach(c => mats.add(c));
   });
   mats.forEach(m => { Object.values(m).forEach(v => { if (v && v.isTexture) v.dispose(); }); m.dispose(); });
@@ -62,13 +67,21 @@ export function setModel(obj, tree, groups, name) {
   holder.add(obj);
   try { normalize(); } catch (e) { holder.remove(obj); dispose(obj); if (old) { holder.add(old); normalize(); } throw e; }
   if (old) dispose(old);
-  model = obj; picked = null; lit.clear(); applyMaterials();
+  model = obj; picked = null; lit.clear(); tint.clear(); applyMaterials();
+  meshList = []; obj.traverse(o => { if (o.isMesh) meshList.push(o); });
   buildParts(tree || treeFromObject(obj, groups)); saveHome();
   orientKey = name || null;
   const q = orientKey && storedOrientation(orientKey);
   if (q) orientTo(q);
+  loadGroups(name || null); applyExplode();
   place(view.dir);
 }
+// Every mesh of the model, in file order (groups of moving parts are saved as indices in this list).
+export let meshList = [];
+// Parts as the list shows them (all meshes of one part, one per colour), and the part of a mesh.
+export let units = [];
+const unitMap = new Map();
+export const unitOf = m => unitMap.get(m) || [m];
 
 // ---------- parts tree  (node: {name, meshes:[Mesh], children:[node]}; a node's own meshes are one part)
 // groups: lists of sibling meshes that form one part (see partGroups in loaders.js).
@@ -86,7 +99,7 @@ function treeFromObject(obj, groups = []) {
 const allMeshes = n => n.all ??= [...n.meshes, ...n.children.flatMap(allMeshes)];
 const countParts = n => n.nParts ??= (n.meshes.length ? 1 : 0) + n.children.reduce((s, c) => s + countParts(c), 0);
 
-function refreshChecks() {
+export function refreshChecks() {
   rows.forEach(({ node, cb }) => { const ms = allMeshes(node), v = ms.filter(m => m.visible).length; cb.checked = v > 0; cb.indeterminate = v > 0 && v < ms.length; });
   invalidate();
 }
@@ -116,7 +129,7 @@ function buildParts(root) {
     line.onmouseenter = () => highlight(allMeshes(node), true);
     line.onmouseleave = () => highlight(allMeshes(node), false);
     ex.onclick = () => { const ms = allMeshes(node), on = !ms.every(m => expSet.has(m)); ms.forEach(m => on ? expSet.add(m) : expSet.delete(m)); refreshEx(); applyExplode(); };
-    nm.onclick = () => selectRow(row);
+    nm.onclick = () => { if (!listHook.fn?.(allMeshes(node))) selectRow(row); };
     const row = { node, el, line, cb, ex, so, op, name: name.toLowerCase() }; rows.push(row);
     node.meshes.forEach(m => meshRow.set(m, row));
     return el;
@@ -125,8 +138,14 @@ function buildParts(root) {
   if (top.length === 1 && !top[0].meshes.length) top = top[0].children;
   top.forEach(n => box.append(mkNode(n, 0)));
   $('partCount').textContent = countParts(root);
+  units = []; unitMap.clear();
+  rows.forEach(r => { if (r.node.meshes.length) { const u = [...r.node.meshes]; units.push(u); u.forEach(m => unitMap.set(m, u)); } });
+  meshList.forEach(m => { if (!unitMap.has(m)) { const u = [m]; units.push(u); unitMap.set(m, u); } });
   selRow = null; drawOpacity();
 }
+
+// While a group of moving parts is being chosen, a click on a name adds / removes it instead (poses.js).
+export const listHook = { fn: null };
 
 // ---------- opacity of a part: the part chosen in the list (click its name) or on the model
 let selRow = null;
@@ -198,9 +217,9 @@ export function filterParts(q) {
 // leaving on the same side keep their order, the outer ones going further, so none goes through
 // another on its way. Whole parts move: all meshes of a part (one per colour) get the same offset.
 // The plan is made once per model, in the product's axes, so it holds whatever the orientation.
-const expSet = new Set(); let expMode = 'all', expBase = new Map(), expUnits = [], expPlan = null;
+const expSet = new Set(); let expMode = 'all', expBase = new Map(), expBaseQ = new Map(), expUnits = [], expPlan = null;
 function initExplode() {
-  expBase = new Map(); expUnits = []; expPlan = null;
+  expBase = new Map(); expBaseQ = new Map(); expUnits = []; expPlan = null;
   if (!model) return;
   const seen = new Set();
   const add = ms => {
@@ -210,7 +229,7 @@ function initExplode() {
   };
   const visit = n => { if (n.meshes.length) add(n.meshes); n.children.forEach(visit); };
   if (rootNode) visit(rootNode);
-  model.traverse(o => { if (o.isMesh) { expBase.set(o, o.position.clone()); if (!seen.has(o)) add([o]); } });
+  model.traverse(o => { if (o.isMesh) { expBase.set(o, o.position.clone()); expBaseQ.set(o, o.quaternion.clone()); if (!seen.has(o)) add([o]); } });
   $('exp').value = 0; $('expVal').textContent = '0%';
 }
 function refreshEx() { rows.forEach(({ node, ex }) => { const ms = allMeshes(node); ex.classList.toggle('on', ms.length > 0 && ms.every(m => expSet.has(m))); }); }
@@ -261,11 +280,17 @@ function planExplode() {
   });
   return plan;
 }
+// Parts at rest: the positions of the file, before the exploded view and the moving parts.
+function atFileRest() { expBase.forEach((p, m) => m.position.copy(p)); expBaseQ.forEach((q, m) => m.quaternion.copy(q)); }
+// Exploded view, then the moving parts on top of it (poses.js): every change of either goes through here.
 export function applyExplode() {
   if (!model) return;
   const f = $('exp').value / 100; $('expVal').textContent = $('exp').value + '%';
-  expBase.forEach((p, m) => m.position.copy(p)); model.updateMatrixWorld(true); invalidate();
-  if (f === 0) return;
+  atFileRest(); model.updateMatrixWorld(true); invalidate();
+  if (f > 0) explode(f);
+  applyPoses();
+}
+function explode(f) {
   expPlan ??= planExplode();
   const origin = model.localToWorld(_o.set(0, 0, 0)).clone();
   expUnits.forEach((ms, i) => {
@@ -292,7 +317,7 @@ function storedOrientation(name) {
 // Puts the model in orientation q (from its straightened position, any free turn is dropped),
 // back on the floor, and remembers it.
 function orientTo(q) {
-  expBase.forEach((p, m) => m.position.copy(p));
+  atFileRest();
   model.quaternion.copy(homeQ); model.position.copy(homeP);
   model.position.applyQuaternion(q.clone().multiply(homeQ.clone().invert())); model.quaternion.copy(q);
   normalize(); saveHome();
@@ -349,6 +374,8 @@ function hitAt(clientX, clientY) {
 }
 // The exact point of the surface under the mouse (aimed point of the camera moves), or null.
 export const pointAt = (clientX, clientY) => model ? hitAt(clientX, clientY)?.point || null : null;
+// The mesh under the mouse, or null.
+export const meshAt = (clientX, clientY) => model ? hitAt(clientX, clientY)?.object || null : null;
 export function pick(clientX, clientY) {
   if (!model) return false;
   const hit = hitAt(clientX, clientY), row = hit && meshRow.get(hit.object);

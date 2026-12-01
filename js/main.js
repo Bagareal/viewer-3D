@@ -1,6 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
-import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
+import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -92,7 +93,7 @@ async function openFile(file) {
   try {
     const { obj, tree, groups } = await loadFile(file, s => overlay('busy', s));
     setModel(obj, tree, groups, file.name);
-    fileName = file.name; side.classList.remove('nomodel'); expanded = false;
+    fileName = file.name; side.classList.remove('nomodel'); expanded = false; editing = null;
     labels(); overlay();
     if (panel === 'file') showPanel('model'); // next step once the file is open
   } catch (err) {
@@ -181,15 +182,17 @@ async function importJson(file) {
 document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => turn90(b.dataset.r));
 $('setFront').onclick = setFrontFromView;
 $('orientReset').onclick = resetOrientation;
-seg('axes', [{ v: 'free', key: 'dragOrbit' }, { v: 'x', label: 'X' }, { v: 'y', label: 'Y' }, { v: 'z', label: 'Z' }], 'free', v => { axis = v; ctr.enableRotate = v === 'free'; });
+seg('axes', [{ v: 'free', key: 'dragOrbit' }, { v: 'x', label: 'X' }, { v: 'y', label: 'Y' }, { v: 'z', label: 'Z' }], 'free', v => { axis = v; rotateBack(); });
 $('rotReset').onclick = resetSpin;
-const cv = renderer.domElement; let down = null, drag = null;
+const cv = renderer.domElement; let down = null, drag = null, rect = null;
 cv.addEventListener('pointerdown', e => {
   if (sceneActive()) { down = drag = null; return; } // the product is moved by scene.js
-  down = { x: e.clientX, y: e.clientY, b: e.button };
+  down = { x: e.clientX, y: e.clientY, b: e.button, giz: gizmoBusy() };
+  if (gsel.on && gsel.tool === 'rect' && e.button === 0 && model) { rect = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); return; }
   if (axis !== 'free' && e.button === 0 && model) { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); }
 });
 cv.addEventListener('pointermove', e => {
+  if (rect) { drawRect(rect.x, rect.y, e.clientX, e.clientY); return; }
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = { x: e.clientX, y: e.clientY };
   spin(axis, (axis === 'x' ? dy : dx) * .01);
@@ -197,16 +200,137 @@ cv.addEventListener('pointermove', e => {
 cv.addEventListener('pointerup', e => {
   drag = null;
   if (sceneActive()) { down = null; return; }
+  const click = down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
+  if (rect) { // choosing the parts of a group: rectangle (or a plain click)
+    const r = rect; rect = null; $('selRect').hidden = true; down = null;
+    if (Math.hypot(e.clientX - r.x, e.clientY - r.y) >= 5) rectSelect(r.x, r.y, e.clientX, e.clientY);
+    else { const m = meshAt(e.clientX, e.clientY); if (m) toggleMesh(m); }
+    return;
+  }
+  if (down && down.giz) { down = null; return; } // the 3D handle of a free move was dragged
+  if (gsel.on && click) { const m = meshAt(e.clientX, e.clientY); if (m) toggleMesh(m); down = null; return; }
   if (picking && down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) {
     const p = pointAt(e.clientX, e.clientY); if (p) usePoint(p); down = null; return;
   }
-  if (down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 && pick(e.clientX, e.clientY)) { if (panel === 'help') showPanel('model'); drawMove(); }
+  if (click && pick(e.clientX, e.clientY)) {
+    if (panel === 'help') showPanel('model');
+    const g = panel === 'model' && groupOf(picked); if (g) editGroup(g); // a part of a group: its moves
+    drawMove();
+  }
   down = null;
 });
-cv.addEventListener('pointercancel', () => { drag = down = null; });
+cv.addEventListener('pointercancel', () => { drag = down = rect = null; $('selRect').hidden = true; });
+function drawRect(x0, y0, x1, y1) {
+  const s = $('stage').getBoundingClientRect(), el = $('selRect');
+  el.hidden = Math.hypot(x1 - x0, y1 - y0) < 5;
+  Object.assign(el.style, { left: Math.min(x0, x1) - s.left + 'px', top: Math.min(y0, y1) - s.top + 'px', width: Math.abs(x1 - x0) + 'px', height: Math.abs(y1 - y0) + 'px' });
+}
+
+// ---------- groups of moving parts (Model tab): choose the parts, then how they move
+let editing = null; // the group whose moves are shown
+const rotateBack = () => { ctr.enableRotate = axis === 'free' && !(gsel.on && gsel.tool === 'rect'); $('stage').classList.toggle('selecting', gsel.on); };
+function editGroup(g) { editing = g; drawGroups(); }
+const pct = a => Math.round(a * 100) + '%';
+function drawGroups() {
+  const box = $('groups'); box.innerHTML = '';
+  if (editing && !groups.includes(editing)) editing = null;
+  groups.forEach(g => {
+    const row = document.createElement('div'); row.className = 'grprow';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !g.hidden; cb.title = t('grpShow');
+    cb.onchange = () => setHidden(g, !cb.checked);
+    const go = document.createElement('button'); go.className = 'go'; go.textContent = go.title = g.name; go.classList.toggle('on', g === editing);
+    go.onclick = () => { if (gsel.on) return; editGroup(g === editing ? null : g); };
+    const amt = document.createElement('span'); amt.className = 'amt'; amt.textContent = g.kind !== 'none' ? pct(g.amount) : '';
+    const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.title = del.ariaLabel = t('grpDel');
+    del.onclick = () => { if (g === editing) editing = null; removeGroup(g); };
+    row.append(cb, go, amt, del); box.append(row);
+  });
+  $('grpRest').hidden = !groups.some(g => g.kind !== 'none' && g.amount > 0);
+  $('grpNew').hidden = gsel.on;
+  $('grpSel').hidden = !gsel.on;
+  if (gsel.on) {
+    $('grpSelTitle').textContent = gsel.editing ? t('grpSelEdit').replace('{g}', gsel.editing.name) : t('grpSelNew');
+    $('grpCount').textContent = t('grpCount').replace('{n}', gsel.units.size).replace('{m}', gsel.maybe.size);
+    $('grpMaybe').hidden = !gsel.maybe.size; $('grpMaybe').textContent = t('grpMaybe').replace('{m}', gsel.maybe.size);
+    $('grpOk').textContent = t(gsel.editing ? 'grpUpdate' : 'grpCreate'); $('grpName').hidden = !!gsel.editing;
+    $('grpOk').disabled = !gsel.units.size;
+    markValue('grpTools', gsel.tool);
+    $('grpVisible').closest('label').classList.toggle('off', gsel.tool !== 'rect');
+  }
+  const g = editing;
+  $('grpEdit').hidden = !g || gsel.on;
+  if (g && !gsel.on) {
+    $('grpEditName').textContent = g.name;
+    markValue('grpKinds', g.kind);
+    const k = g.kind, door = k === 'hinge' || k === 'flap';
+    $('grpMoveBox').hidden = k === 'none';
+    $('grpAmount').value = Math.round(g.amount * 100); $('grpAmountVal').textContent = pct(g.amount);
+    $('grpAmount').disabled = k === 'free'; // a free move is set with the 3D handle
+    $('grpAngleBox').hidden = !door; $('grpAngle').value = g.angle; $('grpAngleVal').textContent = Math.round(g.angle) + '°';
+    $('grpDistBox').hidden = k !== 'slide'; $('grpDist').value = Math.round(g.dist * 100); $('grpDistVal').textContent = pct(g.dist);
+    $('grpFlips').hidden = k === 'free'; $('grpSide').hidden = $('grpOut').hidden = !door; $('grpDir').hidden = k !== 'slide';
+    $('grpFreeBox').hidden = k !== 'free';
+  }
+  showGizmo(g && g.kind === 'free' && panel === 'model' && !gsel.on ? g : null, null);
+  if (g && g.kind === 'free') { markValue('grpFreeModes', gizmoMode()); $('grpAmountVal').textContent = pct(g.amount); }
+  drawVideoParts();
+}
+changed.push(drawGroups);
+seg('grpTools', [{ v: 'click', key: 'grpToolClick' }, { v: 'rect', key: 'grpToolRect' }], 'click', v => { gsel.tool = v; rotateBack(); drawGroups(); });
+seg('grpKinds', ['none', 'hinge', 'flap', 'slide', 'free'].map(v => ({ v, key: 'k_' + v })), 'none', v => { if (editing) setKind(editing, v); });
+seg('grpFreeModes', [{ v: 'translate', key: 'grpFreeMove' }, { v: 'rotate', key: 'grpFreeRot' }], 'translate', v => { if (editing) showGizmo(editing, v); });
+$('grpNew').onclick = () => { if (!model) return; editing = null; stopPicking(); startSelect(null); rotateBack(); };
+$('grpParts').onclick = () => { if (editing) { startSelect(editing); rotateBack(); } };
+$('grpOk').onclick = () => {
+  let name = $('grpName').value.trim();
+  if (!name) { let n = groups.length + 1; while (groups.some(g => g.name === `${t('grpAuto')} ${n}`)) n++; name = `${t('grpAuto')} ${n}`; }
+  const g = finishSelect(name); $('grpName').value = ''; rotateBack(); editGroup(g);
+};
+$('grpName').onkeydown = e => { if (e.key === 'Enter') $('grpOk').click(); };
+$('grpCancel').onclick = () => { endSelect(); rotateBack(); };
+$('grpMaybe').onclick = addMaybe;
+$('grpVisible').onchange = e => { gsel.visibleOnly = e.target.checked; };
+$('grpAttach').onchange = e => { gsel.attach = e.target.checked; };
+$('grpDel').onclick = () => { const g = editing; editing = null; if (g) removeGroup(g); };
+$('grpClose').onclick = () => editGroup(null);
+$('grpRest').onclick = restAll;
+$('grpAmount').oninput = e => { if (editing) { setAmount(editing, e.target.value / 100); drawGroups(); } };
+$('grpAngle').oninput = e => { if (editing) setParam(editing, 'angle', +e.target.value); };
+$('grpDist').oninput = e => { if (editing) setParam(editing, 'dist', e.target.value / 100); };
+$('grpSide').onclick = () => { if (editing) flip(editing, 'side'); };
+$('grpOut').onclick = () => { if (editing) flip(editing, 'out'); };
+$('grpDir').onclick = () => { if (editing) flip(editing, 'dir'); };
+$('grpFreeReset').onclick = () => { if (editing) resetFree(editing); };
+listHook.fn = meshes => { if (!gsel.on) return false; toggleMeshes(meshes); return true; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && gsel.on && !picking) { endSelect(); rotateBack(); } });
+
+// ---------- moving parts in the video: the amount of each group at the chosen keyframe
+function drawVideoParts() {
+  const list = moving(), box = $('vpParts');
+  $('vpField').hidden = !list.length || !model; box.innerHTML = '';
+  if (!list.length) return;
+  const n = move.keys.length - 1, k = sel;
+  const keyName = i => i === 0 ? t('focusStart') : i === n ? t('focusEnd') : String(i + 1);
+  $('vpKey').textContent = k >= 0 ? t('vpKey').replace('{k}', keyName(k)) : t('vpNoKey');
+  list.forEach(g => {
+    const own = k >= 0 ? g.keys[k] ?? null : null, shown = k >= 0 ? valueAt(g, k, n) : g.amount;
+    const row = document.createElement('div'); row.className = 'vprow' + (own == null ? ' isauto' : '');
+    const head = document.createElement('div'); head.className = 'row nowrap between';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = nm.title = g.name;
+    const val = document.createElement('span'); val.className = 'val'; val.textContent = pct(shown);
+    head.append(nm, val);
+    const line = document.createElement('div'); line.className = 'row nowrap';
+    const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = Math.round(shown * 100); r.disabled = k < 0;
+    const auto = document.createElement('button'); auto.className = 'auto'; auto.textContent = t('focusAuto'); auto.disabled = k < 0 || own == null;
+    r.oninput = () => { setKey(g, k, r.value / 100); partsAt(k, n); val.textContent = pct(r.value / 100); row.classList.remove('isauto'); auto.disabled = false; queueThumbs(); };
+    r.onchange = drawVideoParts;
+    auto.onclick = () => { setKey(g, k, null); partsAt(k, n); queueThumbs(); drawVideoParts(); };
+    line.append(r, auto); row.append(head, line); box.append(row);
+  });
+}
 
 // ---------- parts
-$('showAll').onclick = showAll;
+$('showAll').onclick = () => { showAll(); groups.forEach(g => { if (g.hidden) setHidden(g, false); }); };
 $('expand').onclick = () => { expanded = !expanded; expandAll(expanded); labels(); };
 $('partFilter').oninput = e => filterParts(e.target.value);
 $('exp').oninput = applyExplode;
@@ -262,7 +386,7 @@ function drawMove() {
       b.classList.remove('over');
       const from = +e.dataTransfer.getData('text/x-frame'); if (!Number.isInteger(from) || from === i) return;
       e.preventDefault(); e.stopPropagation();
-      editKeys(() => { const [k] = move.keys.splice(from, 1); move.keys.splice(i, 0, k); sel = i; }, () => [0, lastKey()]);
+      editKeys(() => { const [k] = move.keys.splice(from, 1); move.keys.splice(i, 0, k); keysMove(from, i); sel = i; }, () => [0, lastKey()]);
     };
     if (thumbs[i]) im.src = thumbs[i]; im.alt = ''; im.draggable = false;
     l.textContent = i === 0 ? t('focusStart') : i === n - 1 ? t('focusEnd') : i + 1;
@@ -280,7 +404,7 @@ function drawMove() {
 // Small pictures of the keyframes: the camera goes to each one, takes a snapshot and comes back.
 let thumbs = [], thumbTimer = 0, thumbBusy = false, thumbAgain = false, thumbSig = '';
 // What the pictures depend on: when none of it changed they are not drawn again.
-const thumbKey = () => JSON.stringify([model && model.uuid, move.keys, move.keys.some(k => k.ty === 'detail') ? picked?.uuid || '' : '', view.focal, view.ratio, view.style, view.colors, view.bg, view.floor]);
+const thumbKey = () => JSON.stringify([model && model.uuid, move.keys, move.keys.some(k => k.ty === 'detail') ? picked?.uuid || '' : '', view.focal, view.ratio, view.style, view.colors, view.bg, view.floor, partsSig()]);
 // While they are drawn the canvas is covered by a still picture of the view, so nothing flickers.
 const thumbFreeze = Object.assign(document.createElement('img'), { id: 'thumbFreeze', alt: '', hidden: true });
 $('stage').append(thumbFreeze);
@@ -292,7 +416,7 @@ async function makeThumbs() {
   const key = thumbKey(), m = move, keys = m.keys.length;
   if (key === thumbSig && thumbs.length === keys) return;
   thumbBusy = true;
-  const pos = cam.position.clone(), tg = ctr.target.clone(), urls = [];
+  const pos = cam.position.clone(), tg = ctr.target.clone(), urls = [], back = keepParts();
   try {
     thumbFreeze.src = renderer.domElement.toDataURL('image/png'); await thumbFreeze.decode();
     thumbFreeze.hidden = false; $('stage').classList.add('thumbing');
@@ -303,7 +427,7 @@ async function makeThumbs() {
       urls.push(URL.createObjectURL(blob));
     }
   } finally {
-    if (!playing()) setCamera(pos, tg);
+    if (!playing()) { setCamera(pos, tg); back(); }
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     $('stage').classList.remove('thumbing'); thumbFreeze.hidden = true; thumbBusy = false;
   }
@@ -313,7 +437,7 @@ async function makeThumbs() {
   } else urls.forEach(u => URL.revokeObjectURL(u));
   if (thumbAgain) { thumbAgain = false; queueThumbs(); }
 }
-const markFrame = () => { [...$('frames').querySelectorAll('.frame')].forEach((b, i) => b.classList.toggle('on', i === sel)); ['keyUpdate', 'keyDel'].forEach(id => $(id).disabled = sel < 0 || (id === 'keyDel' && move.keys.length <= 2)); };
+const markFrame = () => { [...$('frames').querySelectorAll('.frame')].forEach((b, i) => b.classList.toggle('on', i === sel)); ['keyUpdate', 'keyDel'].forEach(id => $(id).disabled = sel < 0 || (id === 'keyDel' && move.keys.length <= 2)); drawVideoParts(); };
 function toKey(i) { stopMove(); clearPreset(); sel = i; markFrame(); if (model) goToKey(move, i); }
 function stopMove() { stop(); $('movePlay').textContent = t('movePlay'); queueThumbs(); invalidate(); }
 // Plays the clips from keyframe a to keyframe b (the whole move by default); each frame flashes as the camera reaches it.
@@ -357,10 +481,10 @@ function editKeys(change, range = () => around(sel)) {
 $('mvNew').onclick = () => setMove({ name: '', keys: [] });
 $('keyAdd').onclick = () => editKeys(() => {
   const i = sel >= 0 ? sel + 1 : move.keys.length;
-  move.keys.splice(i, 0, keyFromCamera(move.keys[i - 1])); sel = i;
+  move.keys.splice(i, 0, keyFromCamera(move.keys[i - 1])); keysInsert(i); sel = i;
 });
 $('keyUpdate').onclick = () => editKeys(() => { if (sel >= 0) move.keys[sel] = keyFromCamera(move.keys[sel - 1]); });
-$('keyDel').onclick = () => editKeys(() => { if (sel < 0 || move.keys.length <= 2) return; move.keys.splice(sel, 1); sel = Math.min(sel, lastKey()); });
+$('keyDel').onclick = () => editKeys(() => { if (sel < 0 || move.keys.length <= 2) return; move.keys.splice(sel, 1); keysRemove(sel); sel = Math.min(sel, lastKey()); });
 $('aimPick').onclick = () => startPicking('aim');
 
 // "My moves", kept in this browser like the saved views; export / import to share.
@@ -476,6 +600,8 @@ const tabButtons = [...document.querySelectorAll('[data-tab]')], modeButtons = [
 function showPanel(id) {
   if (id === 'create') id = mode;
   if (['photo', 'video', 'scene'].includes(id)) mode = id;
+  if (panel === 'video' && id !== 'video') { stopMove(); partsStatic(); } // outside the video: the amounts of the Model tab
+  if (id !== 'model' && gsel.on) { endSelect(); rotateBack(); }
   panel = id; setSceneMode(id === 'scene');
   const shown = id === 'model' ? ['look', 'product', 'parts'] : [id];
   document.querySelectorAll('#scroll .pane').forEach(p => p.hidden = !shown.includes(p.id.slice(2)));
@@ -484,7 +610,7 @@ function showPanel(id) {
   modeButtons.forEach(b => b.classList.toggle('on', b.dataset.mode === id));
   $('modes').hidden = TAB[id] !== 'create';
   side.dataset.tab = TAB[id]; side.dataset.mode = id; if (id === 'video') queueThumbs(); $('scroll').scrollTop = 0;
-  invalidate();
+  drawGroups(); invalidate();
 }
 tabButtons.forEach(b => b.onclick = () => showPanel(b.dataset.tab === 'help' && panel === 'help' ? (model ? 'model' : 'file') : b.dataset.tab));
 modeButtons.forEach(b => b.onclick = () => showPanel(b.dataset.mode));
