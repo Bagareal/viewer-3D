@@ -159,6 +159,92 @@ function fade(k) {
   was.forEach(([, op], m) => { m.transparent = true; m.opacity = op * k; m.depthWrite = false; });
   return () => was.forEach(([tr, op, dw], m) => { m.transparent = tr; m.opacity = op; m.depthWrite = dw; });
 }
+
+// ---------- ambient occlusion (shaded render only): what is inside an opening gets darker, like in real life.
+// ao.k: strength 0..1 (0 = off, nothing changes); ao.r: radius in % of the product's size.
+// Passes: view depth of the product -> occlusion (16 samples around each point) -> blurred and multiplied onto the picture.
+export const ao = { k: 0, r: 2 };
+const zMat = new THREE.ShaderMaterial({ // r: view depth / far, gba: the face's own normal in view space (turned towards the camera)
+  side: THREE.DoubleSide, uniforms: { uFar: { value: 1 } },
+  vertexShader: 'varying vec3 vP;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);vP=mv.xyz;gl_Position=projectionMatrix*mv;}',
+  fragmentShader: 'uniform float uFar;varying vec3 vP;void main(){vec3 n=normalize(cross(dFdx(vP),dFdy(vP)));if(dot(n,vP)>0.)n=-n;gl_FragColor=vec4(-vP.z/uFar,n);}'
+});
+const aoKernel = (() => { // 16 directions in a hemisphere (z up), denser near the centre
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  return Array.from({ length: 16 }, (_, i) => {
+    const a = rnd() * 2 * Math.PI, c = rnd(), sn = Math.sqrt(1 - c * c), sc = .1 + .9 * (i / 16) ** 2;
+    return new THREE.Vector3(Math.cos(a) * sn * sc, Math.sin(a) * sn * sc, c * sc);
+  });
+})();
+const aoMat = new THREE.ShaderMaterial({
+  depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+  uniforms: { tZ: { value: null }, px: { value: new THREE.Vector2() }, uP: { value: new THREE.Vector4() }, uProj: { value: new THREE.Matrix4() }, uFar: { value: 1 }, uR: { value: 1 }, uK: { value: aoKernel } },
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `uniform sampler2D tZ;uniform vec2 px;uniform vec4 uP;uniform mat4 uProj;uniform float uFar,uR;uniform vec3 uK[16];varying vec2 vUv;
+float zAt(vec2 uv){float d=texture2D(tZ,uv).r;return d>=.9999?1e9:d*uFar;}
+vec3 pos(vec2 uv,float z){vec2 n=uv*2.-1.;return vec3((n.x+uP.z)*z/uP.x,(n.y+uP.w)*z/uP.y,-z);}
+void main(){
+  float z0=zAt(vUv);
+  if(z0>1e8){gl_FragColor=vec4(1.);return;}
+  vec3 P=pos(vUv,z0);
+  vec2 ex=vec2(px.x,0.),ey=vec2(0.,px.y);
+  if(zAt(vUv+ex)>1e8||zAt(vUv-ex)>1e8||zAt(vUv+ey)>1e8||zAt(vUv-ey)>1e8){gl_FragColor=vec4(1.);return;} // silhouette pixel: no occlusion
+  vec3 N=texture2D(tZ,vUv).gba;
+  vec2 fc=mod(floor(gl_FragCoord.xy),4.);
+  float ang=6.2831853*fract((fc.x+4.*fc.y)*.618034);
+  vec3 rv=vec3(cos(ang),sin(ang),0.);
+  vec3 T=rv-N*dot(rv,N); T=length(T)>1e-4?normalize(T):normalize(cross(N,vec3(0.,1.,0.)));
+  vec3 B=cross(N,T);
+  float occ=0.;
+  for(int i=0;i<16;i++){
+    vec3 S=P+(T*uK[i].x+B*uK[i].y+N*uK[i].z)*uR;
+    vec4 c=uProj*vec4(S,1.);
+    float zs=zAt(c.xy/c.w*.5+.5);
+    occ+=(zs<-S.z-.04*uR?1.:0.)*smoothstep(0.,1.,uR/abs(z0-zs));
+  }
+  gl_FragColor=vec4(vec3(1.-occ/16.),1.);
+}`
+});
+// Blurs the noise (4 x 4 box, not across depth jumps), then multiplies the picture by it: the colour is darkened, the alpha is left alone.
+const aoComp = new THREE.ShaderMaterial({
+  depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending,
+  blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
+  blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  uniforms: { tAO: { value: null }, tZ: { value: null }, px: { value: new THREE.Vector2() }, uFar: { value: 1 }, uR: { value: 1 }, uK: { value: 0 } },
+  vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader: `uniform sampler2D tAO,tZ;uniform vec2 px;uniform float uFar,uR,uK;varying vec2 vUv;
+void main(){
+  float d0=texture2D(tZ,vUv).r;
+  if(d0>=.9999){gl_FragColor=vec4(1.);return;}
+  float s=0.,w=0.;
+  for(int y=-2;y<2;y++)for(int x=-2;x<2;x++){
+    vec2 uv=vUv+vec2(float(x),float(y))*px;
+    float d=texture2D(tZ,uv).r;
+    float k=(d<.9999&&abs(d-d0)*uFar<uR)?1.:0.;
+    s+=texture2D(tAO,uv).r*k;w+=k;
+  }
+  float a=w>0.?s/w:1.;
+  gl_FragColor=vec4(vec3(pow(max(a,.001),5.*uK)),1.);
+}`
+});
+const zRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+const aoRT = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+const aoScene = new THREE.Scene(), aoQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), aoMat); aoQuad.frustumCulled = false; aoScene.add(aoQuad);
+const compScene = new THREE.Scene(), compQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), aoComp); compQuad.frustumCulled = false; compScene.add(compQuad);
+function drawAO() {
+  renderer.getDrawingBufferSize(_v2);
+  const s = Math.min(1, Math.sqrt(8e6 / (_v2.x * _v2.y))), w = Math.max(1, Math.round(_v2.x * s)), h = Math.max(1, Math.round(_v2.y * s)); // very large images: occlusion at a lower size
+  if (zRT.width !== w || zRT.height !== h) { zRT.setSize(w, h); aoRT.setSize(w, h); }
+  const R = sphere.radius * stand.scale.x * ao.r / 100, bg = scene.background, show = hideClear(), e = cam.projectionMatrix.elements;
+  scene.background = null; scene.overrideMaterial = zMat; zMat.uniforms.uFar.value = cam.far;
+  renderer.setClearColor(0xffffff, 1); renderer.setRenderTarget(zRT);
+  try { renderer.render(scene, cam); } finally { scene.overrideMaterial = null; scene.background = bg; show(); renderer.setClearColor(0x000000, 0); }
+  const u = aoMat.uniforms; u.tZ.value = zRT.texture; u.px.value.set(1 / w, 1 / h); u.uP.value.set(e[0], e[5], e[8], e[9]); u.uProj.value.copy(cam.projectionMatrix); u.uFar.value = cam.far; u.uR.value = R;
+  renderer.setRenderTarget(aoRT); renderer.render(aoScene, quadCam);
+  const c = aoComp.uniforms; c.tAO.value = aoRT.texture; c.tZ.value = zRT.texture; c.px.value.set(1 / w, 1 / h); c.uFar.value = cam.far; c.uR.value = R; c.uK.value = ao.k;
+  renderer.setRenderTarget(null); renderer.autoClear = false;
+  try { renderer.render(compScene, quadCam); } finally { renderer.autoClear = true; }
+}
 function draw() {
   const clear = view.bg === 'none';
   renderer.setRenderTarget(null);
@@ -168,6 +254,7 @@ function draw() {
     scene.background = clear || !capturing ? null : view.bg === 'white' ? WHITE : GREY;
     const undo = lock.on && !capturing && ghost.k < 1 ? fade(ghost.k) : null;
     try { renderer.render(scene, cam); } finally { if (undo) undo(); }
+    if (ao.k > 0 && !undo) drawAO();
     return;
   }
   scene.updateMatrixWorld();

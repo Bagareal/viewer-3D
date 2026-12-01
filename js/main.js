@@ -1,5 +1,5 @@
 // Wires the interface to the viewer.
-import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, getPose, setPose, refreshLook, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
+import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
 import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, relabelParts, setPartOpacity, resetOpacity } from './model.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
@@ -212,6 +212,7 @@ seg('expModes', [{ v: 'all', key: 'expAll' }, { v: 'sel', key: 'expSel' }], 'all
 function lookChanged() {
   queueThumbs();
   $('colorField').classList.toggle('off', view.style !== 'shaded');
+  $('aoField').classList.toggle('off', view.style !== 'shaded');
   $('bgField').classList.toggle('off', view.style === 'depth');
   [...$('bgs').children].forEach(b => b.classList.toggle('off', view.style === 'lines' && b.value === '"grey"'));
   $('floorLabel').classList.toggle('off', view.style !== 'shaded' || view.bg === 'none');
@@ -220,6 +221,8 @@ function lookChanged() {
 seg('styles', [{ v: 'shaded', key: 'stShaded' }, { v: 'depth', key: 'stDepth' }, { v: 'lines', key: 'stLines' }], view.style, v => { view.style = v; lookChanged(); });
 seg('colors', [{ v: false, key: 'colGrey' }, { v: true, key: 'colOrig' }], view.colors, v => { view.colors = v; applyMaterials(); lookChanged(); });
 seg('bgs', [{ v: 'grey', key: 'bgGrey' }, { v: 'white', key: 'bgWhite' }, { v: 'none', key: 'bgNone' }], view.bg, v => { view.bg = v; lookChanged(); });
+$('ao').oninput = e => { ao.k = e.target.value / 100; $('aoVal').textContent = e.target.value + '%'; lookChanged(); };
+$('aoR').oninput = e => { ao.r = e.target.value / 10; $('aoRVal').textContent = ao.r.toFixed(1) + '%'; lookChanged(); };
 $('floor').onchange = e => { view.floor = e.target.checked; lookChanged(); };
 
 // ---------- camera moves for AI video: keyframes exported as first / last frames, with their masks
