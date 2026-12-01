@@ -143,6 +143,27 @@ function drawOpacity() {
   $('op').value = Math.round(v * 100); $('opVal').textContent = Math.round(v * 100) + '%';
   $('opName').textContent = selRow ? selRow.node.name || selRow.node.meshes[0]?.name || '—' : t('opNone');
   $('opReset').hidden = !rows.some(r => !r.op.hidden);
+  drawDark();
+}
+// ---------- interior light of a part (same part as the opacity): userData.dark, 0 = light on, 1 = fully dark inside; read by viewer.js
+const darkOfMs = ms => ms.length ? Math.max(...ms.map(m => m.userData.dark ?? 0)) : 0;
+function drawDark() {
+  const v = selRow ? darkOfMs(allMeshes(selRow.node)) : 0;
+  $('darkField').classList.toggle('off', !selRow);
+  $('dark').value = Math.round(v * 100); $('darkVal').textContent = v > 0 ? Math.round(v * 100) + '%' : t('lightOn');
+  $('lightOn').classList.toggle('on', v <= 0); $('lightOff').classList.toggle('on', v > 0);
+  $('darkReset').hidden = !model || ![...allMeshesOf(model)].some(m => (m.userData.dark ?? 0) > 0);
+}
+const allMeshesOf = function* (obj) { const l = []; obj.traverse(o => { if (o.isMesh) l.push(o); }); yield* l; };
+export function setPartDark(v) {
+  if (!selRow) return;
+  allMeshes(selRow.node).forEach(m => { if (v > 0) m.userData.dark = v; else delete m.userData.dark; });
+  invalidate(); drawDark();
+}
+export function resetDark() {
+  if (!model) return;
+  model.traverse(o => { if (o.isMesh) delete o.userData.dark; });
+  invalidate(); drawDark();
 }
 export function setPartOpacity(v) {
   if (!selRow) return;
