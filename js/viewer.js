@@ -84,10 +84,18 @@ export function resize() {
   Object.assign(frameEl.style, { width: w + 'px', height: h + 'px', left: x + 'px', top: y + 'px' });
   invalidate();
 }
-export function place(dir) {
+// Zoom of the view: 100 % = the product fitted in the frame, 200 % = twice as close (the camera dollies along its line of sight).
+export const zoomLevel = () => fitDist() / cam.position.distanceTo(ctr.target);
+export function setZoom(k) {
+  const dir = cam.position.clone().sub(ctr.target).normalize();
+  cam.position.copy(ctr.target).addScaledVector(dir, fitDist() / Math.min(30, Math.max(.2, k))); ctr.update(); invalidate();
+}
+// keepZoom: the quick views keep the zoom chosen, so the same framing can be taken from another angle.
+export function place(dir, keepZoom) {
+  const k = keepZoom ? zoomLevel() : 1;
   view.dir = dir;
   const d = new THREE.Vector3(...dir).normalize();
-  cam.position.copy(sphere.center).addScaledVector(d, fitDist()); ctr.target.copy(sphere.center);
+  cam.position.copy(sphere.center).addScaledVector(d, fitDist() / k); ctr.target.copy(sphere.center);
   updateClip(); ctr.update(); invalidate();
 }
 function updateClip() { cam.near = sphere.radius / 100; cam.far = sphere.radius * 200; cam.updateProjectionMatrix(); }

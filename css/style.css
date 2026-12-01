@@ -21,6 +21,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/
 #credit svg{width:14px;height:14px;fill:currentColor}
 #credit:hover{color:var(--accent)}
 #stage #gizmo{position:absolute;top:8px;right:8px;width:150px;height:150px;z-index:1;touch-action:none}
+#zoom{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:8px;background:rgba(29,31,34,.82);border:1px solid #3a3e44}
+#zoom[hidden]{display:none}
+#zoom button{min-width:30px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:#e6e8ea;font:600 15px/1 inherit;cursor:pointer}
+#zoom button:hover{background:#3a3e44;color:var(--accent)}
+#zoom #zVal{min-width:56px;font-size:12px;font-variant-numeric:tabular-nums}
+#stage.scene #zoom{display:none}
 #nav{position:absolute;left:10px;bottom:8px;z-index:3;margin:0;padding:3px 8px;border-radius:6px;background:rgba(29,31,34,.72);color:#c5c8cc;font-size:11px;line-height:1.4;pointer-events:none;max-width:calc(100% - 24px)}
 .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(29,31,34,.9);z-index:2}
 #drop{background:#1f2124}

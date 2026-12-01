@@ -1,5 +1,5 @@
 // Wires the interface to the viewer.
-import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
+import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
 import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
@@ -38,7 +38,7 @@ function overlay(id, text) {
   ['drop', 'busy', 'fail'].forEach(k => $(k).hidden = k !== (id || (model ? '' : 'drop')));
   if (id === 'busy') $('busyText').textContent = text;
   if (id === 'fail') { $('failText').textContent = text; $('failClose').hidden = !model; }
-  $('nav').hidden = !model || !!id;
+  $('nav').hidden = $('zoom').hidden = !model || !!id; drawZoom();
 }
 $('failClose').onclick = () => overlay();
 function confirmBig(file) {
@@ -119,12 +119,18 @@ addEventListener('drop', e => {
 });
 
 // ---------- framing
-const presets = [[0, .12, 1], [-.8, .35, 1], [.8, .35, 1], [1, .1, 0], [.3, 1.4, .8], [.5, -.05, 1], [0, .15, -1]];
-seg('presets', presets.map((v, i) => ({ v, preset: i })), 1, v => place(v));
+const presets = [[0, .12, 1], [-.8, .35, 1], [.8, .35, 1], [1, .1, 0], [.3, 1.4, .8], [.5, -.05, 1], [0, .15, -1], [-.8, .35, -1], [.8, .35, -1]];
+seg('presets', presets.map((v, i) => ({ v, preset: i })), 1, v => place(v, true));
 seg('focals', [24, 35, 50, 85, 105].map(v => ({ v, label: v + ' mm' })), view.focal, v => { setFocal(v); queueThumbs(); });
 const ratios = [['ratioFree', 0], ['1:1', 1], ['4:5', 4 / 5], ['3:2', 3 / 2], ['16:9', 16 / 9], ['9:16', 9 / 16]];
 seg('ratios', ratios.map(([l, v]) => v ? { v, label: l } : { v, key: l }), view.ratio, v => { setRatio(v); queueThumbs(); });
 const clearPreset = () => mark($('presets'), null);
+// zoom card at the bottom of the view: - / % (click = back to 100 %) / +
+function drawZoom() { $('zVal').textContent = model ? Math.round(zoomLevel() * 100) + '%' : '100%'; }
+ctr.addEventListener('change', drawZoom);
+const zoomBy = f => { stopMove(); setZoom(zoomLevel() * f); clearPreset(); };
+$('zOut').onclick = () => zoomBy(1 / 1.25); $('zIn').onclick = () => zoomBy(1.25);
+$('zVal').onclick = () => { stopMove(); setZoom(1); clearPreset(); };
 renderer.domElement.addEventListener('pointerdown', clearPreset); renderer.domElement.addEventListener('wheel', clearPreset, { passive: true });
 
 // ---------- saved views (kept in this browser; export / import to share)
@@ -488,6 +494,7 @@ function labels() {
   document.documentElement.lang = getLang(); $('lang').value = getLang();
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
   document.querySelectorAll('[data-tp]').forEach(e => e.placeholder = t(e.dataset.tp));
+  document.querySelectorAll('[data-ttl]').forEach(e => e.title = t(e.dataset.ttl));
   document.querySelectorAll('[data-preset]').forEach(b => b.textContent = t('presets')[b.dataset.preset]);
   $('name').textContent = fileName || t('noModel');
   $('load').textContent = t(model ? 'loadOther' : 'load');
