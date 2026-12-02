@@ -8,6 +8,7 @@
 // product alone, its masks and a JSON.
 import { THREE, view, zoom2d, cam, ctr, renderer, stand, sphere, frameSize, resize, setRatio, getPose, setPose, refreshLook, snapshot, invalidate, afterDraw, lock, ghost } from './viewer.js';
 import { model, applyMaterials } from './model.js';
+import { gizmoBusy } from './poses.js';
 import { t } from './i18n.js';
 import { zip } from './zip.js';
 
@@ -184,7 +185,7 @@ addEventListener('keyup', e => { if (e.code === 'Space') { space = false; stage.
 const cv = renderer.domElement;
 let drag = null;
 cv.addEventListener('pointerdown', e => {
-  if (!active) return;
+  if (!active || gizmoBusy()) return; // the 3D handle of a free move takes the drag
   if (e.button === 1 || (e.button === 0 && space)) { e.preventDefault(); drag = { pan: true, x: e.clientX, y: e.clientY }; }
   else if (!cam3) return;
   else if (e.button === 0) drag = { move: true, at: frac(e), u: S.u, v: S.v };

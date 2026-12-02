@@ -323,3 +323,12 @@ button.pick.on{background:var(--accent);color:var(--ink);border-color:var(--acce
 .helplist details[open]>summary::after{content:"▾"}
 .helplist details>*:not(summary){margin-left:4px;margin-right:4px}
 .helplist details>:last-child{margin-bottom:10px}
+
+/* menu: the items come out of the middle, the one under the pointer moves away and grows, the rest fades while a side menu is open */
+.rm-it{transition:transform .16s ease,opacity .18s ease,background .12s,box-shadow .16s;z-index:1}
+.rm-it:hover,.rm-it.on{transform:translate(calc(var(--ux,0) * 11px),calc(var(--uy,0) * 11px)) scale(1.2);z-index:3;box-shadow:0 8px 20px rgba(0,0,0,.55)}
+.rm-it.rm-off:hover{transform:none;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+.rm-flying .rm-it:not(.on):not(:hover){opacity:.28}
+.rm-it.rm-in{animation:rmIn .26s cubic-bezier(.2,.9,.3,1.2) backwards}
+@keyframes rmIn{from{transform:translate(calc(var(--ux,0) * -132px),calc(var(--uy,0) * -132px)) scale(.3);opacity:0}}
+@media (prefers-reduced-motion:reduce){.rm-it,.rm-it.rm-in{transition:none;animation:none}}

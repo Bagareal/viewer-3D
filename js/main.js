@@ -187,7 +187,7 @@ seg('axes', [{ v: 'free', key: 'dragOrbit' }, { v: 'x', label: 'X' }, { v: 'y', 
 $('rotReset').onclick = resetSpin;
 const cv = renderer.domElement; let down = null, drag = null, rect = null;
 cv.addEventListener('pointerdown', e => {
-  if (sceneActive()) { down = drag = null; return; } // the product is moved by scene.js
+  if (sceneActive()) { down = { x: e.clientX, y: e.clientY, b: e.button, giz: gizmoBusy() }; drag = null; return; } // the product is moved by scene.js
   down = { x: e.clientX, y: e.clientY, b: e.button, giz: gizmoBusy() };
   if (gsel.on && gsel.tool === 'rect' && e.button === 0 && model) { rect = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); return; }
   if (axis !== 'free' && e.button === 0 && model) { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); }
@@ -200,7 +200,7 @@ cv.addEventListener('pointermove', e => {
 });
 cv.addEventListener('pointerup', e => {
   drag = null;
-  if (sceneActive()) { down = null; return; }
+  if (sceneActive()) { if (down && down.b === 0 && !down.giz && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 && !meshAt(e.clientX, e.clientY)) clearHandles(); down = null; return; }
   const click = down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
   if (rect) { // choosing the parts of a group: rectangle (or a plain click)
     const r = rect; rect = null; $('selRect').hidden = true; down = null;
@@ -211,14 +211,14 @@ cv.addEventListener('pointerup', e => {
   if (down && down.giz) { down = null; return; } // the 3D handle of a free move was dragged
   if (gsel.on && click) { const m = meshAt(e.clientX, e.clientY); if (m) toggleMesh(m); down = null; return; }
   if (picking && down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) {
-    if (picking === 'pivot') { const h = surfaceHit(e.clientX, e.clientY); if (h) usePivot(h); down = null; return; }
-    const p = pointAt(e.clientX, e.clientY); if (p) usePoint(p); down = null; return;
+    if (picking === 'pivot') { const h = surfaceHit(e.clientX, e.clientY); if (h) usePivot(h); else clearHandles(); down = null; return; }
+    const p = pointAt(e.clientX, e.clientY); if (p) usePoint(p); else clearHandles(); down = null; return;
   }
   if (click && pick(e.clientX, e.clientY)) {
     if (panel === 'help') showPanel('model');
     const g = panel === 'model' && groupOf(picked); if (g) editGroup(g); // a part of a group: its moves
     drawMove();
-  }
+  } else if (click && !meshAt(e.clientX, e.clientY)) clearHandles();
   down = null;
 });
 cv.addEventListener('pointercancel', () => { drag = down = rect = null; $('selRect').hidden = true; });
@@ -230,8 +230,16 @@ function drawRect(x0, y0, x1, y1) {
 
 // ---------- groups of moving parts (Model tab): choose the parts, then how they move
 let editing = null; // the group whose moves are shown
+let handles = false, hmode = 'translate'; // the 3D handle (arrows or rings) of a free move: shown on request, gone on a click in the empty
 const rotateBack = () => { ctr.enableRotate = axis === 'free' && !(gsel.on && gsel.tool === 'rect'); $('stage').classList.toggle('selecting', gsel.on); };
-function editGroup(g) { editing = g; drawGroups(); }
+function editGroup(g, on) { editing = g; handles = on ?? (!!g && g.kind === 'free' && panel === 'model'); if (!handles) hmode = 'translate'; drawGroups(); }
+// A click in the empty (or Esc) takes the handle, the pivot cross and the like off the view; the group keeps its pivot.
+function clearHandles() {
+  const had = handles || !!picking; handles = false; stopPicking();
+  if (!had) return;
+  drawGroups();
+  if (panel === 'video' && sel >= 0 && model) { partsAt(sel, move.keys.length - 1); queueThumbs(); invalidate(); }
+}
 const pct = a => Math.round(a * 100) + '%';
 const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>';
@@ -277,14 +285,14 @@ function drawGroups() {
     $('grpFreeBox').hidden = k !== 'free';
   }
   if (picking === 'pivot' && !(g && g.kind === 'free')) stopPicking();
-  showGizmo(g && g.kind === 'free' && panel === 'model' && !gsel.on ? g : null, null);
+  showGizmo(g && g.kind === 'free' && handles && !picking && !gsel.on ? g : null, hmode);
   if (g && g.kind === 'free') { markValue('grpFreeModes', gizmoMode()); $('grpAmountVal').textContent = pct(g.amount); }
   drawVideoParts();
 }
 changed.push(drawGroups);
 seg('grpTools', [{ v: 'click', key: 'grpToolClick' }, { v: 'rect', key: 'grpToolRect' }], 'click', v => { gsel.tool = v; rotateBack(); drawGroups(); });
-seg('grpKinds', ['none', 'hinge', 'flap', 'slide', 'free'].map(v => ({ v, key: 'k_' + v })), 'none', v => { if (editing) setKind(editing, v); });
-seg('grpFreeModes', [{ v: 'translate', key: 'grpFreeMove' }, { v: 'rotate', key: 'grpFreeRot' }], 'translate', v => { if (editing) showGizmo(editing, v); });
+seg('grpKinds', ['none', 'hinge', 'flap', 'slide', 'free'].map(v => ({ v, key: 'k_' + v })), 'none', v => { if (editing) { handles = v === 'free'; hmode = 'translate'; setKind(editing, v); drawGroups(); } });
+seg('grpFreeModes', [{ v: 'translate', key: 'grpFreeMove' }, { v: 'rotate', key: 'grpFreeRot' }], 'translate', v => { hmode = v; handles = true; drawGroups(); });
 $('grpNew').onclick = () => { if (!model) return; editing = null; stopPicking(); startSelect(null); rotateBack(); };
 $('grpParts').onclick = () => { if (editing) { startSelect(editing); rotateBack(); } };
 $('grpOk').onclick = () => {
@@ -460,16 +468,16 @@ function playMove() { stopPicking(); sel = -1; drawMove(); playRange(); }
 function startPicking(kind) {
   if (!model) return;
   const again = picking === kind; stopPicking(); if (again) return;
-  stopMove(); picking = kind; $('stage').classList.add('picking');
+  stopMove(); picking = kind; $('stage').classList.add('picking'); if (kind === 'pivot') { handles = false; drawGroups(); }
   $(kind === 'pivot' ? 'grpPivot' : 'aimPick').classList.add('on');
 }
 function stopPicking() { picking = ''; $('stage').classList.remove('picking'); document.querySelectorAll('button.pick.on').forEach(b => b.classList.remove('on')); }
-function usePivot(hit) { stopPicking(); if (editing) setPivotAt(editing, hit); }
+function usePivot(hit) { stopPicking(); if (editing) { setPivotAt(editing, hit); hmode = 'rotate'; handles = true; drawGroups(); } } // then the rings turn the group around that point
 function usePoint(p) {
   const kind = picking; stopPicking();
   setCamera(cam.position.clone(), p); clearPreset(); // the camera turns towards the point
 }
-addEventListener('keydown', e => { if (e.key === 'Escape' && picking) stopPicking(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && (picking || handles) && !menuOpen()) clearHandles(); });
 
 // Moves made by hand: keyframes taken from the camera as it is in the viewer.
 const unwrap = keys => keys.forEach((k, i) => { if (i) k.az += Math.round((keys[i - 1].az - k.az) / 360) * 360; });
@@ -609,7 +617,7 @@ function showPanel(id) {
   if (['photo', 'video', 'scene'].includes(id)) mode = id;
   if (panel === 'video' && id !== 'video') { stopMove(); partsStatic(); } // outside the video: the amounts of the Model tab
   if (id !== 'model' && gsel.on) { endSelect(); rotateBack(); }
-  panel = id; setSceneMode(id === 'scene');
+  panel = id; setSceneMode(id === 'scene'); handles = id === 'model' && !!editing && editing.kind === 'free';
   const shown = id === 'model' ? ['look', 'product', 'parts'] : [id];
   document.querySelectorAll('#scroll .pane').forEach(p => p.hidden = !shown.includes(p.id.slice(2)));
   if (id === 'photo' || id === 'video') $('p-' + id).prepend($('framing')); // the framing block is shared by both modes
@@ -676,7 +684,8 @@ initMenu({
   panel: () => panel,
   frameHere: () => panel === 'video' && sel >= 0 && moving().length > 0,
   newGroup: mesh => { if (!model) return; if (panel === 'help') showPanel('model'); editing = null; stopPicking(); startSelect(null); if (mesh) toggleMesh(mesh); rotateBack(); drawGroups(); $('grpName').focus(); },
-  pivot: g => { if (!g) return; editGroup(g); startPicking('pivot'); },
+  pivot: g => { if (!g) return; editGroup(g, false); startPicking('pivot'); },
+  handles: (g, mode) => { if (!g) return; if (mode) hmode = mode; editGroup(g, !!mode); }, // the arrows of a free move, from the menu
   newFrame: () => $('keyAdd').click(),
   showAll: () => { showAll(); groups.forEach(g => { if (g.hidden) setHidden(g, false); }); },
   amountOf: g => panel === 'video' && sel >= 0 ? valueAt(g, sel, move.keys.length - 1) : g.amount,

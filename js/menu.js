@@ -60,7 +60,7 @@ function open(x, y) {
   const g = mesh ? groupOf(mesh) : null, r = ctx.stage.getBoundingClientRect(), m = R + 40;
   const clamp = (v, size) => size < 2 * m ? size / 2 : Math.max(m, Math.min(size - m, v));
   S = { mesh, g, scope: g ? 'group' : 'piece', cx: clamp(x - r.left, r.width), cy: clamp(y - r.top, r.height), fly: null, mode: 'go' };
-  box.hidden = false; render();
+  box.hidden = false; render(true);
 }
 
 // ---------- the ring
@@ -80,7 +80,7 @@ function items() {
     { id: 'cancel', ic: 'x', lb: t('mCancel'), on: true, act: () => {} }
   ];
 }
-function render() {
+function render(anim) {
   const keepFly = S.fly; box.innerHTML = '';
   const wrap = el('div', 'rm-wrap'); wrap.style.left = S.cx + 'px'; wrap.style.top = S.cy + 'px';
   wrap.append(el('div', 'rm-ring'));
@@ -99,15 +99,18 @@ function render() {
     const a = (-90 + 36 * i) * Math.PI / 180, x = Math.round(R * Math.cos(a)), y = Math.round(R * Math.sin(a)); pos.push([x, y]);
     const b = el('button', 'rm-it' + (it.on ? '' : ' rm-off')); b.innerHTML = SVG(ICON[it.ic]) + `<span>${it.lb}</span>`;
     b.style.left = x - 32 + 'px'; b.style.top = y - 32 + 'px';
+    b.style.setProperty('--ux', (x / R).toFixed(3)); b.style.setProperty('--uy', (y / R).toFixed(3));
+    if (anim) { b.classList.add('rm-in'); b.style.animationDelay = i * 18 + 'ms'; }
     if (!it.on) b.title = it.why ? t(it.why) : '';
     b.onmouseenter = () => {
       wrap.querySelectorAll('.rm-it.on').forEach(o => o.classList.remove('on'));
       if (it.on && it.fly) { b.classList.add('on'); S.fly = it.id; showFly(it, pos[i]); } else { S.fly = null; hideFly(); }
+      wrap.classList.toggle('rm-flying', !!S.fly); // the rest of the ring fades while a side menu is open
     };
     if (it.on && !it.fly) b.onclick = () => { it.act(); close(); ctx.refresh(); };
     if (it.on && it.fly) b.onclick = () => { b.onmouseenter(); };
     wrap.append(b);
-    if (keepFly === it.id && it.on) { b.classList.add('on'); queueMicrotask(() => S && showFly(it, pos[i])); }
+    if (keepFly === it.id && it.on) { b.classList.add('on'); wrap.classList.add('rm-flying'); queueMicrotask(() => S && showFly(it, pos[i])); }
   });
   box.append(wrap);
 }
@@ -144,7 +147,7 @@ function slider(f, label, value, oninput, disabled) {
 function flyMove(f) {
   const g = S.g; if (!g) return;
   head(f, g.name);
-  KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { setKind(g, k); ctx.reapply(); ctx.refresh(); redoFly(); } }));
+  KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { setKind(g, k); ctx.handles(g, k === 'free' ? 'translate' : null); ctx.reapply(); ctx.refresh(); render(); } })); // the ring is drawn again: Pivot is on for a free move
   const here = ctx.frameHere();
   slider(f, here ? t('mAmountHere') : t('mAmount'), ctx.amountOf(g), a => ctx.setAmountOf(g, a), g.kind === 'none' || g.kind === 'free');
 }
