@@ -155,6 +155,10 @@ function selectRow(row) {
   document.querySelectorAll('#parts .line.picked').forEach(l => l.classList.toggle('picked', l === row.line));
   row.line.classList.add('picked'); drawOpacity();
 }
+// Nothing chosen any more (a click in the empty): the list loses its mark and the opacity / light controls go idle.
+export function deselect() {
+  selRow = null; document.querySelectorAll('#parts .line.picked').forEach(l => l.classList.remove('picked')); drawOpacity();
+}
 function drawOpacity() {
   rows.forEach(r => { const v = opOf(allMeshes(r.node)); r.op.hidden = v >= 1; r.op.textContent = Math.round(v * 100) + '%'; });
   const v = selRow ? opOf(allMeshes(selRow.node)) : 1;

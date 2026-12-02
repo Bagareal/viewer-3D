@@ -1,6 +1,6 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
-import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
+import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect } from './model.js';
 import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
@@ -216,7 +216,7 @@ cv.addEventListener('pointerup', e => {
   }
   if (click && pick(e.clientX, e.clientY)) {
     if (panel === 'help') showPanel('model');
-    const g = panel === 'model' && groupOf(picked); if (g) editGroup(g); // a part of a group: its moves
+    editGroup(groupOf(picked) || null); // a part of a group: that group; any other part: nothing stays chosen before
     drawMove();
   } else if (click && !meshAt(e.clientX, e.clientY)) clearHandles();
   down = null;
@@ -234,11 +234,11 @@ let handles = false, hmode = 'translate'; // the 3D handle (arrows or rings) of 
 const rotateBack = () => { ctr.enableRotate = axis === 'free' && !(gsel.on && gsel.tool === 'rect'); $('stage').classList.toggle('selecting', gsel.on); };
 function editGroup(g, on) { editing = g; handles = on ?? (!!g && g.kind === 'free' && panel === 'model'); if (!handles) hmode = 'translate'; drawGroups(); }
 // A click in the empty (or Esc) takes the handle, the pivot cross and the like off the view; the group keeps its pivot.
+// Like in Fusion: a click in the empty ends what was being done; nothing stays active behind it.
 function clearHandles() {
-  const had = handles || !!picking; handles = false; stopPicking();
-  if (!had) return;
+  const had = handles; handles = false; stopPicking(); editing = null; deselect();
   drawGroups();
-  if (panel === 'video' && sel >= 0 && model) { partsAt(sel, move.keys.length - 1); queueThumbs(); invalidate(); }
+  if (had && panel === 'video' && sel >= 0 && model) { partsAt(sel, move.keys.length - 1); queueThumbs(); invalidate(); }
 }
 const pct = a => Math.round(a * 100) + '%';
 const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -485,7 +485,7 @@ function usePoint(p) {
   const kind = picking; stopPicking();
   setCamera(cam.position.clone(), p); clearPreset(); // the camera turns towards the point
 }
-addEventListener('keydown', e => { if (e.key === 'Escape' && (picking || handles) && !menuOpen()) clearHandles(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && (picking || handles || editing) && !menuOpen() && !gsel.on) clearHandles(); });
 
 // Moves made by hand: keyframes taken from the camera as it is in the viewer.
 const unwrap = keys => keys.forEach((k, i) => { if (i) k.az += Math.round((keys[i - 1].az - k.az) / 360) * 360; });
@@ -626,7 +626,8 @@ function showPanel(id) {
   if (['photo', 'video', 'scene'].includes(id)) mode = id;
   if (panel === 'video' && id !== 'video') { stopMove(); partsStatic(); } // outside the video: the amounts of the Model tab
   if (id !== 'model' && gsel.on) { endSelect(); rotateBack(); }
-  panel = id; setSceneMode(id === 'scene'); handles = id === 'model' && !!editing && editing.kind === 'free';
+  if (id !== panel) { editing = null; handles = false; stopPicking(); deselect(); } // leaving a tab leaves nothing chosen
+  panel = id; setSceneMode(id === 'scene');
   const shown = id === 'model' ? ['look', 'product', 'parts'] : [id];
   document.querySelectorAll('#scroll .pane').forEach(p => p.hidden = !shown.includes(p.id.slice(2)));
   if (id === 'photo' || id === 'video') $('p-' + id).prepend($('framing')); // the framing block is shared by both modes

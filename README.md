@@ -72,6 +72,7 @@ Right click on the model (Model tab, Packshot, Photo and Video) opens a radial m
 - In Video, **Movement** sets the amount for the selected frame only.
 - In Video, moving a group with its arrows sets it at the selected frame (or at the frame you add next if none is selected); the other frames keep their values. The arrows are hidden while a frame or the preview plays.
 - **Free** shows the 3D arrows on the model, in every mode. **Pivot** shows only a cross cursor: click the point on the model and the rings to turn the group around it appear. A click in the empty (or Esc) takes the arrows, rings and cross off the view; the pivot stays with the group.
+- Like in Fusion, a click in the empty (or Esc) ends what you were doing: nothing stays chosen. Clicking a part of a group chooses that group, clicking any other part leaves the previous group; changing tab leaves nothing chosen.
 - While a side menu is open the rest of the ring fades; the item under the pointer moves out and grows.
 
 ## Product in a photo (Photo mode)
