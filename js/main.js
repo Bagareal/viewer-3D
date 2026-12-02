@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
-import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
+import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -210,6 +210,7 @@ cv.addEventListener('pointerup', e => {
   if (down && down.giz) { down = null; return; } // the 3D handle of a free move was dragged
   if (gsel.on && click) { const m = meshAt(e.clientX, e.clientY); if (m) toggleMesh(m); down = null; return; }
   if (picking && down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) {
+    if (picking === 'pivot') { const h = surfaceHit(e.clientX, e.clientY); if (h) usePivot(h); down = null; return; }
     const p = pointAt(e.clientX, e.clientY); if (p) usePoint(p); down = null; return;
   }
   if (click && pick(e.clientX, e.clientY)) {
@@ -231,19 +232,22 @@ let editing = null; // the group whose moves are shown
 const rotateBack = () => { ctr.enableRotate = axis === 'free' && !(gsel.on && gsel.tool === 'rect'); $('stage').classList.toggle('selecting', gsel.on); };
 function editGroup(g) { editing = g; drawGroups(); }
 const pct = a => Math.round(a * 100) + '%';
+const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>';
 function drawGroups() {
   const box = $('groups'); box.innerHTML = '';
   if (editing && !groups.includes(editing)) editing = null;
   groups.forEach(g => {
     const row = document.createElement('div'); row.className = 'grprow';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !g.hidden; cb.title = t('grpShow');
-    cb.onchange = () => setHidden(g, !cb.checked);
-    const go = document.createElement('button'); go.className = 'go'; go.textContent = go.title = g.name; go.classList.toggle('on', g === editing);
+    const eye = document.createElement('button'); eye.className = 'eye' + (g.hidden ? ' shut' : ''); eye.title = eye.ariaLabel = t('grpShow'); eye.ariaPressed = String(!g.hidden);
+    eye.innerHTML = g.hidden ? EYE_OFF : EYE;
+    eye.onclick = () => setHidden(g, !g.hidden);
+    const go = document.createElement('button'); go.className = 'go'; go.textContent = go.title = g.name; go.classList.toggle('on', g === editing); go.classList.toggle('hid', !!g.hidden);
     go.onclick = () => { if (gsel.on) return; editGroup(g === editing ? null : g); };
     const amt = document.createElement('span'); amt.className = 'amt'; amt.textContent = g.kind !== 'none' ? pct(g.amount) : '';
     const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.title = del.ariaLabel = t('grpDel');
     del.onclick = () => { if (g === editing) editing = null; removeGroup(g); };
-    row.append(cb, go, amt, del); box.append(row);
+    row.append(eye, go, amt, del); box.append(row);
   });
   $('grpRest').hidden = !groups.some(g => g.kind !== 'none' && g.amount > 0);
   $('grpNew').hidden = gsel.on;
@@ -271,6 +275,7 @@ function drawGroups() {
     $('grpFlips').hidden = k === 'free'; $('grpSide').hidden = $('grpOut').hidden = !door; $('grpDir').hidden = k !== 'slide';
     $('grpFreeBox').hidden = k !== 'free';
   }
+  if (picking === 'pivot' && !(g && g.kind === 'free')) stopPicking();
   showGizmo(g && g.kind === 'free' && panel === 'model' && !gsel.on ? g : null, null);
   if (g && g.kind === 'free') { markValue('grpFreeModes', gizmoMode()); $('grpAmountVal').textContent = pct(g.amount); }
   drawVideoParts();
@@ -301,6 +306,8 @@ $('grpSide').onclick = () => { if (editing) flip(editing, 'side'); };
 $('grpOut').onclick = () => { if (editing) flip(editing, 'out'); };
 $('grpDir').onclick = () => { if (editing) flip(editing, 'dir'); };
 $('grpFreeReset').onclick = () => { if (editing) resetFree(editing); };
+$('grpPivot').onclick = () => startPicking('pivot');
+$('grpPivotReset').onclick = () => { stopPicking(); if (editing) resetPivot(editing); };
 listHook.fn = meshes => { if (!gsel.on) return false; toggleMeshes(meshes); return true; };
 addEventListener('keydown', e => { if (e.key === 'Escape' && gsel.on && !picking) { endSelect(); rotateBack(); } });
 
@@ -455,9 +462,10 @@ function startPicking(kind) {
   if (!model) return;
   const again = picking === kind; stopPicking(); if (again) return;
   stopMove(); picking = kind; $('stage').classList.add('picking');
-  $('aimPick').classList.add('on');
+  $(kind === 'pivot' ? 'grpPivot' : 'aimPick').classList.add('on');
 }
 function stopPicking() { picking = ''; $('stage').classList.remove('picking'); document.querySelectorAll('button.pick.on').forEach(b => b.classList.remove('on')); }
+function usePivot(hit) { stopPicking(); if (editing) setPivotAt(editing, hit); }
 function usePoint(p) {
   const kind = picking; stopPicking();
   setCamera(cam.position.clone(), p); clearPreset(); // the camera turns towards the point

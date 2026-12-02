@@ -400,6 +400,32 @@ function fromProxy() {
   f.ang = sn < 1e-6 ? 0 : ang; f.ax = sn < 1e-6 ? [0, 1, 0] : [q.x / sn, q.y / sn, q.z / sn];
   g.amount = 1; g.m = null; setAmounts(h => h === g ? 1 : h.cur ?? h.amount);
 }
+// Pivot of a free move: the point it turns around. The click is a point of space as seen now; the group keeps
+// its pose, only its centre of rotation changes (the move is x -> p + R(x - p) + off, so off follows p).
+function setPivot(g, q) {
+  const f = g.free, R = new THREE.Matrix4().makeRotationAxis(new V(...f.ax).normalize(), f.ang);
+  const d = new V(...f.p).sub(q);
+  f.off = new V(...f.off).add(d).sub(d.clone().applyMatrix4(R)).toArray();
+  f.p = q.toArray(); g.amount = 1; g.m = null; rebuild();
+}
+// hit: a raycast hit on the model. The point snaps to the nearest corner of the clicked triangle when close.
+export function setPivotAt(g, hit) {
+  if (!g || g.kind !== 'free' || !g.free || !model || !hit) return;
+  const pw = hit.point.clone(), pos = hit.object.geometry?.attributes.position;
+  if (hit.face && pos) {
+    const tol = new THREE.Box3().setFromObject(model).getSize(new V()).length() * .03; let bd = tol, best = null;
+    [hit.face.a, hit.face.b, hit.face.c].forEach(i => { const v = new V().fromBufferAttribute(pos, i).applyMatrix4(hit.object.matrixWorld), d = v.distanceTo(pw); if (d < bd) { bd = d; best = v; } });
+    if (best) pw.copy(best);
+  }
+  model.updateWorldMatrix(true, false);
+  g.m = computeMotion(g); g.amount = 1;
+  const F = motionMatrix(g, 1); // where the group is now: bring the point back to the group at rest
+  setPivot(g, model.worldToLocal(pw).applyMatrix4(F.invert()));
+}
+export function resetPivot(g) {
+  if (!g || g.kind !== 'free' || !g.free) return;
+  setPivot(g, atRest(() => localBox(g.meshes).getCenter(new V())));
+}
 export function resetFree(g) { if (!g.free) return; g.free.ang = 0; g.free.ax = [0, 1, 0]; g.free.off = [0, 0, 0]; g.m = null; rebuild(); }
 
 // ---------- kept per file name, in this browser

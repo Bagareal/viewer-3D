@@ -374,6 +374,8 @@ function hitAt(clientX, clientY) {
 }
 // The exact point of the surface under the mouse (aimed point of the camera moves), or null.
 export const pointAt = (clientX, clientY) => model ? hitAt(clientX, clientY)?.point || null : null;
+// The whole hit (point, face, mesh) under the mouse, or null.
+export const surfaceHit = (clientX, clientY) => model ? hitAt(clientX, clientY) || null : null;
 // The mesh under the mouse, or null.
 export const meshAt = (clientX, clientY) => model ? hitAt(clientX, clientY)?.object || null : null;
 export function pick(clientX, clientY) {

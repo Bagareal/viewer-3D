@@ -251,7 +251,9 @@ button.pick.on{background:var(--accent);color:var(--ink);border-color:var(--acce
 #groups{display:flex;flex-direction:column;gap:4px}
 #groups:empty{display:none}
 .grprow{display:flex;gap:4px;align-items:center}
-.grprow input{flex:none;margin:0 2px}
+.grprow .eye{flex:none;padding:6px 8px;line-height:0;color:var(--accent)}
+.grprow .eye.shut{color:var(--mute)}
+.grprow .go.hid{opacity:.5}
 .grprow .go{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grprow .go.on{border-color:var(--accent);color:var(--text)}
 .grprow .amt{flex:none;min-width:38px;text-align:right;color:var(--accent);font-size:11.5px;font-variant-numeric:tabular-nums}
