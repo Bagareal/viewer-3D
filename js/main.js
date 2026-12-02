@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
 import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -321,6 +321,8 @@ $('grpDist').oninput = e => { if (editing) setParam(editing, 'dist', e.target.va
 $('grpSide').onclick = () => { if (editing) flip(editing, 'side'); };
 $('grpOut').onclick = () => { if (editing) flip(editing, 'out'); };
 $('grpDir').onclick = () => { if (editing) flip(editing, 'dir'); };
+$('grpBack').onclick = () => { if (editing) { restGroup(editing); backToFrame(); } };
+$('vpBack').onclick = resetMove;
 $('grpFreeReset').onclick = () => { if (editing) resetFree(editing); };
 $('grpPivot').onclick = () => startPicking('pivot');
 $('grpPivotReset').onclick = () => { stopPicking(); if (editing) resetPivot(editing); };
@@ -392,8 +394,14 @@ function setMove(m) {
   move = custom ? { custom, name: m.name, from: m.name, keys: m.keys.map(k => ({ ...k, t: [...k.t] })) } : m;
   if (custom) mark($('moves'), null);
   $('mvName').value = move.custom ? move.name : '';
+  useMove(mkey(move), custom && !m.name ? { fresh: true } : {}); // the amounts of the parts belong to the move
   drawMove(); drawMine(); invalidate();
+  if (panel === 'video' && model) { drawVideoParts(); partsAt(0, move.keys.length - 1); }
 }
+const mkey = m => m.custom ? (m.name ? 'c:' + m.name : 'new') : m.id;
+const backToFrame = () => { drawGroups(); if (panel === 'video' && model) { partsAt(sel >= 0 ? sel : 0, move.keys.length - 1); queueThumbs(); } invalidate(); };
+// Every part at rest in every frame of this camera move; the other moves keep theirs.
+function resetMove() { if (!model) return; zeroAllKeys(move.keys.length); backToFrame(); }
 function drawMove() {
   const n = move.keys.length, box = $('frames'); box.innerHTML = '';
   move.keys.forEach((k, i) => {
@@ -492,8 +500,8 @@ const unwrap = keys => keys.forEach((k, i) => { if (i) k.az += Math.round((keys[
 // A ready-made move becomes a move of your own as soon as one of its frames is changed.
 function ensureCustom() {
   if (move.custom) return;
-  const name = t('mv_' + move.id), keys = toCustom(move), s = sel;
-  setMove({ name: '', keys }); $('mvName').value = name; sel = s;
+  const name = t('mv_' + move.id), keys = toCustom(move), s = sel, old = mkey(move);
+  setMove({ name: '', keys }); useMove('new', { copy: old }); $('mvName').value = name; sel = s; backToFrame();
 }
 // After an edit the clips around the changed frame are played, to see what changed.
 const around = i => [Math.max(0, i - 1), Math.min(lastKey(), i + 1)];
@@ -524,7 +532,7 @@ function drawMine() {
     go.classList.toggle('on', move.custom && move.from === m.name);
     go.onclick = () => { setMove(m); playMove(); };
     const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.title = del.ariaLabel = t('viewDel');
-    del.onclick = () => { mine.splice(i, 1); if (move.from === m.name) move.from = null; storeMine(); };
+    del.onclick = () => { mine.splice(i, 1); dropMove('c:' + m.name); if (move.from === m.name) move.from = null; storeMine(); };
     row.append(go, del); box.append(row);
   });
   $('mvExport').hidden = !mine.length;
@@ -534,7 +542,7 @@ $('mvSave').onclick = () => {
   if (move.keys.length < 2) { $('mvMsg').textContent = t('keyFew'); return; }
   let name = $('mvName').value.trim();
   if (!name) { let n = mine.length + 1; while (mine.some(m => m.name === `${t('mvAuto')} ${n}`)) n++; name = `${t('mvAuto')} ${n}`; }
-  move.name = move.from = name; $('mvName').value = name; $('mvMsg').textContent = '';
+  const old = mkey(move); move.name = move.from = name; $('mvName').value = name; $('mvMsg').textContent = ''; useMove('c:' + name, { copy: old });
   mine = mine.filter(m => m.name !== name); mine.push({ name, keys: move.keys.map(k => ({ ...k, t: [...k.t] })) }); storeMine();
 };
 $('mvName').onkeydown = e => { if (e.key === 'Enter') $('mvSave').click(); };
@@ -698,7 +706,9 @@ initMenu({
   handles: (g, mode) => { if (!g) return; if (mode) hmode = mode; editGroup(g, !!mode); }, // the arrows of a free move, from the menu
   newFrame: () => $('keyAdd').click(),
   // In the Video a group that starts to move begins at rest in every frame; the frame you work on is then set by hand.
-  prepKind: (g, k) => { if (panel === 'video' && g.kind === 'none' && k !== 'none') g.keys = Array(move.keys.length).fill(0); },
+  prepKind: (g, k) => { if (panel === 'video' && g.kind === 'none' && k !== 'none') zeroKeys(g, move.keys.length); },
+  restGroup: g => { restGroup(g); backToFrame(); },
+  restMove: () => resetMove(),
   showAll: () => { showAll(); groups.forEach(g => { if (g.hidden) setHidden(g, false); }); },
   amountOf: g => panel === 'video' && sel >= 0 ? valueAt(g, sel, move.keys.length - 1) : g.amount,
   setAmountOf: (g, a) => {

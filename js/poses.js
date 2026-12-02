@@ -105,13 +105,13 @@ export function keepParts() { const was = new Map(groups.map(g => [g, g.cur ?? g
 
 // ---------- the video: an amount per keyframe
 // Every keyframe keeps its own amount for each group, so changing one keyframe never moves the others.
-// freezeKeys writes down the amount a keyframe has now (the first one starts from the Model tab's amount,
-// a keyframe without a value of its own was in between the keyframes around it), once, when the video is
+// freezeKeys writes down the amount a keyframe has now (a camera move starts with every part at rest, a keyframe without
+// a value of its own was in between the keyframes around it), once, when the video is
 // opened or a keyframe is made; after that valueAt only reads the numbers.
 // s: position among the keyframes (0 = the first, n = the last), between two keyframes the amount goes
 // smoothly from one to the other.
 export function valueAt(g, s, n) {
-  const v = g.keys; let pi = 0, pa = v[0] ?? g.amount;
+  const v = g.keys; let pi = 0, pa = v[0] ?? 0; // a camera move nobody has set starts with every part at rest
   if (s <= 0) return pa;
   for (let i = 1; i <= n; i++) {
     const a = v[i]; if (a == null) continue;
@@ -119,6 +119,29 @@ export function valueAt(g, s, n) {
     pi = i; pa = a;
   }
   return pa;
+}
+// The camera move being edited changes: every group then works on that move's own amounts.
+// opt.fresh: start empty; opt.copy: start as a copy of another move's amounts.
+export function useMove(key, opt = {}) {
+  activeMove = key;
+  groups.forEach(g => {
+    if (opt.fresh) g.mk[key] = [];
+    else if (opt.copy != null && opt.copy !== key) g.mk[key] = [...(g.mk[opt.copy] || [])];
+    else g.mk[key] ??= [];
+    g.keys = g.mk[key];
+  });
+  save();
+}
+export function dropMove(key) { groups.forEach(g => { if (g.mk[key] && g.keys !== g.mk[key]) delete g.mk[key]; }); save(); }
+export function zeroKeys(g, count) { g.keys.length = 0; for (let i = 0; i < count; i++) g.keys.push(0); }
+// Every group at rest in every frame of the current move (the other moves are not touched).
+export function zeroAllKeys(count) { groups.forEach(g => zeroKeys(g, count)); save(); }
+// A group back as it was: free pose undone, at rest in the Model tab and in every camera move.
+export function restGroup(g) {
+  if (!g) return;
+  if (g.kind === 'free' && g.free) { g.free.ang = 0; g.free.ax = [0, 1, 0]; g.free.off = [0, 0, 0]; }
+  g.amount = 0; Object.values(g.mk).forEach(a => a.fill(0));
+  rebuild();
 }
 export const moving = () => groups.filter(g => g.kind !== 'none');
 export function partsAt(s, n) { if (moving().length) setAmounts(g => valueAt(g, s, n)); }
@@ -215,7 +238,12 @@ function computeMotion(g) {
 
 // ---------- groups
 const NEW = { kind: 'none', side: 1, out: 1, angle: 100, dist: .75, dir: 4, amount: 0, hidden: false };
-function makeGroup(name, meshes) { return { ...NEW, name, meshes, roots: roots(meshes), keys: [], free: null, ax: null, cur: 0, m: null }; }
+// keys: the amounts of the current camera move; mk keeps them for every camera move, by the move's key (see useMove).
+let activeMove = 'ORB-S';
+function makeGroup(name, meshes) {
+  const g = { ...NEW, name, meshes, roots: roots(meshes), keys: [], mk: {}, free: null, ax: null, cur: 0, m: null };
+  g.mk[activeMove] = g.keys; return g;
+}
 // Meshes taken by a group leave the group they were in (one mesh, one group); empty groups go away.
 function claim(meshes, keep) {
   const set = new Set(meshes);
@@ -458,7 +486,7 @@ function save() {
   const idx = new Map(meshList.map((m, i) => [m, i]));
   const data = groups.map(g => ({
     name: g.name, meshes: g.meshes.map(m => idx.get(m)).filter(i => i != null), kind: g.kind, ax: g.ax, side: g.side, out: g.out,
-    angle: g.angle, dist: g.dist, dir: g.dir, free: g.free, amount: g.amount, keys: g.keys, hidden: g.hidden
+    angle: g.angle, dist: g.dist, dir: g.dir, free: g.free, amount: g.amount, mk: g.mk, hidden: g.hidden
   }));
   try { if (data.length) localStorage.setItem(GKEY + fileKey, JSON.stringify({ v: 1, groups: data })); else localStorage.removeItem(GKEY + fileKey); } catch (e) {}
 }
@@ -482,7 +510,9 @@ export function loadGroups(name) {
     g.free = s.free && vec3(s.free.p) && vec3(s.free.ax) && vec3(s.free.off) && Number.isFinite(s.free.ang) ? s.free : null;
     if (g.kind === 'free' && !g.free) g.kind = 'none';
     g.amount = Math.max(0, Math.min(1, num(s.amount, 0)));
-    g.keys = Array.isArray(s.keys) ? s.keys.map(k => Number.isFinite(k) ? Math.max(0, Math.min(1, k)) : null) : [];
+    g.mk = {}; // the amounts of each camera move (older saves had one list for all moves: dropped)
+    if (s.mk && typeof s.mk === 'object') Object.entries(s.mk).slice(0, 200).forEach(([k, a]) => { if (Array.isArray(a)) g.mk[k.slice(0, 80)] = a.slice(0, 200).map(v => Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : null); });
+    g.keys = g.mk[activeMove] ??= [];
     g.hidden = !!s.hidden; if (g.hidden) meshes.forEach(m => { m.visible = false; });
     groups.push(g);
   });

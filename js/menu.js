@@ -150,6 +150,10 @@ function flyMove(f) {
   KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { ctx.prepKind(g, k); setKind(g, k); ctx.handles(g, k === 'free' ? 'translate' : null); ctx.reapply(); ctx.refresh(); render(); } })); // the ring is drawn again: Pivot is on for a free move
   const here = ctx.frameHere();
   slider(f, here ? t('mAmountHere') : t('mAmount'), ctx.amountOf(g), a => ctx.setAmountOf(g, a), g.kind === 'none' || g.kind === 'free');
+  f.append(el('div', 'rm-sep'));
+  row(f, t('mBack'), { off: g.kind === 'none', click: () => { ctx.restGroup(g); close(); ctx.refresh(); } });
+  if (ctx.panel() === 'video') row(f, t('mBackMove'), { click: () => { ctx.restMove(); close(); ctx.refresh(); } });
+  f.append(el('div', 'rm-head', t(ctx.panel() === 'video' ? 'mBackHintV' : 'mBackHint')));
 }
 function flyOpacity(f) {
   const ms = targetMeshes();
