@@ -697,6 +697,8 @@ initMenu({
   pivot: g => { if (!g) return; editGroup(g, false); startPicking('pivot'); },
   handles: (g, mode) => { if (!g) return; if (mode) hmode = mode; editGroup(g, !!mode); }, // the arrows of a free move, from the menu
   newFrame: () => $('keyAdd').click(),
+  // In the Video a group that starts to move begins at rest in every frame; the frame you work on is then set by hand.
+  prepKind: (g, k) => { if (panel === 'video' && g.kind === 'none' && k !== 'none') g.keys = Array(move.keys.length).fill(0); },
   showAll: () => { showAll(); groups.forEach(g => { if (g.hidden) setHidden(g, false); }); },
   amountOf: g => panel === 'video' && sel >= 0 ? valueAt(g, sel, move.keys.length - 1) : g.amount,
   setAmountOf: (g, a) => {

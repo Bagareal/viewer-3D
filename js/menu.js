@@ -147,7 +147,7 @@ function slider(f, label, value, oninput, disabled) {
 function flyMove(f) {
   const g = S.g; if (!g) return;
   head(f, g.name);
-  KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { setKind(g, k); ctx.handles(g, k === 'free' ? 'translate' : null); ctx.reapply(); ctx.refresh(); render(); } })); // the ring is drawn again: Pivot is on for a free move
+  KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { ctx.prepKind(g, k); setKind(g, k); ctx.handles(g, k === 'free' ? 'translate' : null); ctx.reapply(); ctx.refresh(); render(); } })); // the ring is drawn again: Pivot is on for a free move
   const here = ctx.frameHere();
   slider(f, here ? t('mAmountHere') : t('mAmount'), ctx.amountOf(g), a => ctx.setAmountOf(g, a), g.kind === 'none' || g.kind === 'free');
 }
