@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
 import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -9,6 +9,7 @@ import { MOVES, goToKey, play, playing, stop, aimedPoints, keyFromCamera, toCust
 import { VIDEO_SIZES, recordMove, videoSupported } from './video.js';
 import { zip } from './zip.js';
 import { serverInfo, convertOnServer, explain, savedPass, savePass } from './remote.js';
+import { initMenu, menuOpen } from './menu.js';
 import { IMAGES, sceneActive, setSceneMode, loadPhoto, applySceneJson, bindScene, drawControls } from './scene.js';
 
 const $ = id => document.getElementById(id), side = $('side');
@@ -251,13 +252,13 @@ function drawGroups() {
   });
   $('grpRest').hidden = !groups.some(g => g.kind !== 'none' && g.amount > 0);
   $('grpNew').hidden = gsel.on;
-  $('grpSel').hidden = !gsel.on;
+  $('grpSel').hidden = !gsel.on; $('grpBusy').hidden = !gsel.on;
   if (gsel.on) {
     $('grpSelTitle').textContent = gsel.editing ? t('grpSelEdit').replace('{g}', gsel.editing.name) : t('grpSelNew');
     $('grpCount').textContent = t('grpCount').replace('{n}', gsel.units.size).replace('{m}', gsel.maybe.size);
     $('grpMaybe').hidden = !gsel.maybe.size; $('grpMaybe').textContent = t('grpMaybe').replace('{m}', gsel.maybe.size);
     $('grpOk').textContent = t(gsel.editing ? 'grpUpdate' : 'grpCreate'); $('grpName').hidden = !!gsel.editing;
-    $('grpOk').disabled = !gsel.units.size;
+    $('grpOk').disabled = !gsel.units.size; $('grpCancel').textContent = t('grpCancel');
     markValue('grpTools', gsel.tool);
     $('grpVisible').closest('label').classList.toggle('off', gsel.tool !== 'rect');
   }
@@ -317,22 +318,20 @@ function drawVideoParts() {
   $('vpField').hidden = !list.length || !model; box.innerHTML = '';
   if (!list.length) return;
   const n = move.keys.length - 1, k = sel;
+  if (panel === 'video' && freezeKeys(n)) queueThumbs(); // every keyframe keeps its own amounts
   const keyName = i => i === 0 ? t('focusStart') : i === n ? t('focusEnd') : String(i + 1);
   $('vpKey').textContent = k >= 0 ? t('vpKey').replace('{k}', keyName(k)) : t('vpNoKey');
   list.forEach(g => {
-    const own = k >= 0 ? g.keys[k] ?? null : null, shown = k >= 0 ? valueAt(g, k, n) : g.amount;
-    const row = document.createElement('div'); row.className = 'vprow' + (own == null ? ' isauto' : '');
+    const shown = k >= 0 ? valueAt(g, k, n) : g.amount;
+    const row = document.createElement('div'); row.className = 'vprow';
     const head = document.createElement('div'); head.className = 'row nowrap between';
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = nm.title = g.name;
     const val = document.createElement('span'); val.className = 'val'; val.textContent = pct(shown);
     head.append(nm, val);
-    const line = document.createElement('div'); line.className = 'row nowrap';
     const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = Math.round(shown * 100); r.disabled = k < 0;
-    const auto = document.createElement('button'); auto.className = 'auto'; auto.textContent = t('focusAuto'); auto.disabled = k < 0 || own == null;
-    r.oninput = () => { setKey(g, k, r.value / 100); partsAt(k, n); val.textContent = pct(r.value / 100); row.classList.remove('isauto'); auto.disabled = false; queueThumbs(); };
+    r.oninput = () => { setKey(g, k, r.value / 100, n); partsAt(k, n); val.textContent = pct(r.value / 100); queueThumbs(); };
     r.onchange = drawVideoParts;
-    auto.onclick = () => { setKey(g, k, null); partsAt(k, n); queueThumbs(); drawVideoParts(); };
-    line.append(r, auto); row.append(head, line); box.append(row);
+    row.append(head, r); box.append(row);
   });
 }
 
@@ -393,7 +392,7 @@ function drawMove() {
       b.classList.remove('over');
       const from = +e.dataTransfer.getData('text/x-frame'); if (!Number.isInteger(from) || from === i) return;
       e.preventDefault(); e.stopPropagation();
-      editKeys(() => { const [k] = move.keys.splice(from, 1); move.keys.splice(i, 0, k); keysMove(from, i); sel = i; }, () => [0, lastKey()]);
+      editKeys(() => { const [k] = move.keys.splice(from, 1); move.keys.splice(i, 0, k); keysMove(from, i, lastKey()); sel = i; }, () => [0, lastKey()]);
     };
     if (thumbs[i]) im.src = thumbs[i]; im.alt = ''; im.draggable = false;
     l.textContent = i === 0 ? t('focusStart') : i === n - 1 ? t('focusEnd') : i + 1;
@@ -489,10 +488,10 @@ function editKeys(change, range = () => around(sel)) {
 $('mvNew').onclick = () => setMove({ name: '', keys: [] });
 $('keyAdd').onclick = () => editKeys(() => {
   const i = sel >= 0 ? sel + 1 : move.keys.length;
-  move.keys.splice(i, 0, keyFromCamera(move.keys[i - 1])); keysInsert(i); sel = i;
+  move.keys.splice(i, 0, keyFromCamera(move.keys[i - 1])); keysInsert(i, move.keys.length - 1); sel = i;
 });
 $('keyUpdate').onclick = () => editKeys(() => { if (sel >= 0) move.keys[sel] = keyFromCamera(move.keys[sel - 1]); });
-$('keyDel').onclick = () => editKeys(() => { if (sel < 0 || move.keys.length <= 2) return; move.keys.splice(sel, 1); keysRemove(sel); sel = Math.min(sel, lastKey()); });
+$('keyDel').onclick = () => editKeys(() => { if (sel < 0 || move.keys.length <= 2) return; move.keys.splice(sel, 1); keysRemove(sel, move.keys.length - 1); sel = Math.min(sel, lastKey()); });
 $('aimPick').onclick = () => startPicking('aim');
 
 // "My moves", kept in this browser like the saved views; export / import to share.
@@ -634,11 +633,34 @@ function labels() {
   $('load').textContent = t(model ? 'loadOther' : 'load');
   $('expand').textContent = t(expanded ? 'collapse' : 'expand');
   $('parts').dataset.empty = t('partsEmpty');
-  $('help').innerHTML = t('help');
+  buildHelp();
   $('savemsg').textContent = t('saveHint'); $('viewMsg').textContent = '';
   $('moveMsg').textContent = t('moveHint'); $('mvMsg').textContent = '';
   $('helpBtn').title = t('tabHelp');
   relabelParts(); drawViews(); drawMine(); relabelCube(); drawMove(); drawControls(); showPanel(panel);
+}
+
+// ---------- help page: Basics / Model / Create / Menu, sections that open one at a time
+let helpTab = 'base';
+function buildHelp() {
+  const h = $('help'); h.innerHTML = t('help');
+  const part = d => { const n = (d.querySelector('h3')?.textContent.match(/^(\d+)/) || [])[1]; return !n || n === '1' || n === '2' ? 'base' : n === '10' ? 'menu' : ['4', '5', '6'].includes(n) ? 'model' : 'create'; };
+  const secs = [...h.children]; h.innerHTML = '';
+  const tabs = document.createElement('div'); tabs.className = 'seg'; h.append(tabs);
+  const wrap = document.createElement('div'); wrap.className = 'helplist'; h.append(wrap);
+  secs.forEach((d, i) => {
+    const det = document.createElement('details'); det.dataset.part = part(d); det.name = 'help';
+    const sum = document.createElement('summary'); sum.textContent = d.querySelector('h3').textContent; d.querySelector('h3').remove();
+    det.append(sum, ...d.childNodes); wrap.append(det);
+  });
+  const show = k => {
+    helpTab = k; [...tabs.children].forEach(b => b.classList.toggle('on', b.dataset.k === k));
+    let first = true; wrap.querySelectorAll('details').forEach(d => { d.hidden = d.dataset.part !== k; d.open = false; if (!d.hidden && first) { d.open = true; first = false; } });
+  };
+  [['base', 'hBase'], ['model', 'hModel'], ['create', 'hCreate'], ['menu', 'hMenu']].forEach(([k, key]) => {
+    const b = document.createElement('button'); b.textContent = t(key); b.dataset.k = k; b.onclick = () => show(k); tabs.append(b);
+  });
+  show(helpTab);
 }
 
 // ---------- start
@@ -646,3 +668,22 @@ bindScene({ base: baseName, file: () => fileName, download });
 labels(); lookChanged(); overlay(); resize();
 new THREE.Box3(new THREE.Vector3(-.1, 0, -.1), new THREE.Vector3(.1, .3, .1)).getBoundingSphere(sphere);
 place(view.dir);
+
+// ---------- right-click menu on the model (menu.js): what it does in this program
+initMenu({
+  stage: $('stage'), canvas: renderer.domElement,
+  canUse: () => !!model && !gsel.on && !picking && panel !== 'file',
+  panel: () => panel,
+  frameHere: () => panel === 'video' && sel >= 0 && moving().length > 0,
+  newGroup: mesh => { if (!model) return; if (panel === 'help') showPanel('model'); editing = null; stopPicking(); startSelect(null); if (mesh) toggleMesh(mesh); rotateBack(); drawGroups(); $('grpName').focus(); },
+  pivot: g => { if (!g) return; editGroup(g); startPicking('pivot'); },
+  newFrame: () => $('keyAdd').click(),
+  showAll: () => { showAll(); groups.forEach(g => { if (g.hidden) setHidden(g, false); }); },
+  amountOf: g => panel === 'video' && sel >= 0 ? valueAt(g, sel, move.keys.length - 1) : g.amount,
+  setAmountOf: (g, a) => {
+    if (panel === 'video' && sel >= 0) { const n = move.keys.length - 1; setKey(g, sel, a, n); partsAt(sel, n); queueThumbs(); drawVideoParts(); }
+    else { setAmount(g, a); drawGroups(); }
+  },
+  reapply: () => { if (panel === 'video' && sel >= 0) partsAt(sel, move.keys.length - 1); }, // the video shows the amounts of its keyframe
+  refresh: () => { drawGroups(); if (panel === 'video') queueThumbs(); invalidate(); }
+});

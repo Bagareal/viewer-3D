@@ -65,6 +65,17 @@
     </div>
   </div>
 
+  <div id="grpSel" hidden>
+    <h2 id="grpSelTitle"></h2>
+    <div class="seg" id="grpTools"></div>
+    <label><input type="checkbox" id="grpVisible" checked> <span data-t="grpVisible"></span></label>
+    <label><input type="checkbox" id="grpAttach" checked> <span data-t="grpAttach"></span></label>
+    <span class="hint" id="grpCount"></span>
+    <button class="link" id="grpMaybe" data-t="grpMaybe" hidden></button>
+    <input type="text" id="grpName" data-tp="grpName" maxlength="40">
+    <button id="grpOk" class="primary"></button>
+    <button id="grpCancel" data-t="grpCancel"></button>
+  </div>
   <div id="veil" hidden><span data-t="dropNow"></span></div>
 </main>
 
@@ -201,16 +212,7 @@
           <button class="link" id="grpRest" data-t="grpRest" hidden></button>
           <p class="hint" data-t="grpHint"></p>
         </div>
-        <div class="field" id="grpSel" hidden><h2 id="grpSelTitle"></h2>
-          <div class="seg" id="grpTools"></div>
-          <label><input type="checkbox" id="grpVisible" checked> <span data-t="grpVisible"></span></label>
-          <label><input type="checkbox" id="grpAttach" checked> <span data-t="grpAttach"></span></label>
-          <p class="hint" id="grpCount"></p>
-          <button class="link" id="grpMaybe" data-t="grpMaybe" hidden></button>
-          <div class="row nowrap"><input type="text" id="grpName" data-tp="grpName" maxlength="40"><button id="grpOk" class="primary"></button></div>
-          <button class="link" id="grpCancel" data-t="grpCancel"></button>
-          <p class="hint" data-t="grpSelHint"></p>
-        </div>
+        <p class="hint" id="grpBusy" data-t="grpBusy" hidden></p>
         <div class="field" id="grpEdit" hidden>
           <p class="opname" id="grpEditName"></p>
           <h2 data-t="grpMove"></h2>

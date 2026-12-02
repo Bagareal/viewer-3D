@@ -104,9 +104,12 @@ export function partsStatic() { setAmounts(g => g.amount); placeProxy(); }
 export function keepParts() { const was = new Map(groups.map(g => [g, g.cur ?? g.amount])); return () => setAmounts(g => was.get(g)); }
 
 // ---------- the video: an amount per keyframe
-// s: position among the keyframes (0 = the first, n = the last). A keyframe without its own amount
-// (null) is in between the keyframes around it; the first one defaults to the Model tab's amount,
-// the last ones keep the amount of the keyframe before them.
+// Every keyframe keeps its own amount for each group, so changing one keyframe never moves the others.
+// freezeKeys writes down the amount a keyframe has now (the first one starts from the Model tab's amount,
+// a keyframe without a value of its own was in between the keyframes around it), once, when the video is
+// opened or a keyframe is made; after that valueAt only reads the numbers.
+// s: position among the keyframes (0 = the first, n = the last), between two keyframes the amount goes
+// smoothly from one to the other.
 export function valueAt(g, s, n) {
   const v = g.keys; let pi = 0, pa = v[0] ?? g.amount;
   if (s <= 0) return pa;
@@ -119,12 +122,25 @@ export function valueAt(g, s, n) {
 }
 export const moving = () => groups.filter(g => g.kind !== 'none');
 export function partsAt(s, n) { if (moving().length) setAmounts(g => valueAt(g, s, n)); }
-export function setKey(g, i, a) { while (g.keys.length <= i) g.keys.push(null); g.keys[i] = a; save(); }
-// Keyframes added, removed or moved in the video: the amounts follow their keyframe.
-export function keysInsert(i) { groups.forEach(g => { if (g.keys.length > i) g.keys.splice(i, 0, null); }); save(); }
-export function keysRemove(i) { groups.forEach(g => { if (g.keys.length > i) g.keys.splice(i, 1); }); save(); }
-export function keysMove(from, to) {
-  groups.forEach(g => { while (g.keys.length <= Math.max(from, to)) g.keys.push(null); const [k] = g.keys.splice(from, 1); g.keys.splice(to, 0, k); });
+// n: index of the last keyframe. Keyframes without an amount of their own get the one they show now.
+export function freezeKeys(n) {
+  let any = false;
+  groups.forEach(g => {
+    if (n < 0 || (g.keys.length > n && g.keys.slice(0, n + 1).every(k => k != null))) return;
+    const vals = Array.from({ length: n + 1 }, (_, i) => valueAt(g, i, n));
+    vals.forEach((a, i) => { g.keys[i] = a; }); any = true;
+  });
+  if (any) save();
+  return any;
+}
+export function setKey(g, i, a, n) { if (n != null) freezeKeys(n); while (g.keys.length <= i) g.keys.push(a); g.keys[i] = a; save(); }
+// Keyframes added, removed or moved in the video: the amounts follow their keyframe. n: last keyframe after the change.
+// A new keyframe starts with the amounts of the keyframe before it.
+export function keysInsert(i, n) { freezeKeys(n - 1); groups.forEach(g => { g.keys.splice(i, 0, g.keys[Math.max(0, i - 1)] ?? g.amount); }); save(); }
+export function keysRemove(i, n) { freezeKeys(n + 1); groups.forEach(g => { g.keys.splice(i, 1); }); save(); }
+export function keysMove(from, to, n) {
+  freezeKeys(n);
+  groups.forEach(g => { const [k] = g.keys.splice(from, 1); g.keys.splice(to, 0, k); });
   save();
 }
 // What the keyframe pictures depend on.
@@ -230,6 +246,13 @@ export function setAmount(g, a) { g.amount = a; partsStatic(); save(); }
 export function restAll() { groups.forEach(g => { g.amount = 0; }); partsStatic(); save(); notify(); }
 export function removeGroup(g) { const i = groups.indexOf(g); if (i < 0) return; if (g.hidden) g.meshes.forEach(m => { m.visible = true; }); groups.splice(i, 1); if (gizmoFor === g) showGizmo(null); rebuild(); refreshChecks(); }
 export function setHidden(g, h) { g.hidden = h; g.meshes.forEach(m => { m.visible = !h; }); refreshChecks(); save(); notify(); }
+// A part joins a group that already exists (it leaves the group it was in).
+export function addToGroup(g, mesh) {
+  const add = unitOf(mesh), meshes = [...new Set([...g.meshes, ...add])];
+  claim(meshes, g); g.meshes = meshes; g.roots = roots(meshes); g.m = null;
+  if (g.hidden) add.forEach(m => { m.visible = false; });
+  rebuild(); refreshChecks();
+}
 export const groupOf = m => groups.find(g => g.meshes.includes(m)) || null;
 
 // ---------- choosing the parts of a group

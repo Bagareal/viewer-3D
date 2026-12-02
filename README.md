@@ -22,7 +22,7 @@ The screenshots use a small example cube made of three parts (Body, Lid, Knob) a
 
 ![The start screen](docs/img/1-load.png)
 
-Then move around: hold left click to orbit, scroll to zoom (or use the zoom card at the bottom), hold right click (or the wheel button) to pan. Click a part on the model to find it in the list. The **orientation cube** at the top right turns with the view: click a face, an edge or a corner to look at the product from that side.
+Then move around: hold left click to orbit, scroll to zoom (or use the zoom card at the bottom), hold the wheel button to pan, right click for the menu on the model (see below). Click a part on the model to find it in the list. The **orientation cube** at the top right turns with the view: click a face, an edge or a corner to look at the product from that side.
 
 ### 2. Model tab: look, position, parts
 ![The Model tab, with the exploded view at 75%](docs/img/2-model.png)
@@ -55,12 +55,21 @@ The framing block (focal length, image format, saved views) is the same as in Pa
 - **Aimed point**: by default a move aims at the middle of the product (or at the clicked part for push in and pull back). Set the height aimed at the start and at the end of the move (0% = base, 100% = top), or click **On model** and then a point of the product (the slider then fine-tunes its height). The keyframes in between go from one point to the other, so a different start and end point gives a tilt; **Auto** gives back the move's own. Numbered dots on the view show where each keyframe aims (green = start, red = end); they never appear in the exported images.
 - **Distance**: the camera distance at the start and at the end of the move, from 10% to 250% (100% = the whole product fills the frame, less = closer, more = farther). The keyframes in between go from one distance to the other; **Auto** gives back the move's own. The camera dollies in or out: the focal length does not change, so the perspective does.
 - **My moves**: camera moves made by hand. **+ New move**, frame with the mouse and press **+ Keyframe** at each position (it is added after the selected keyframe; **Replace**, **Delete** and the **Distance** slider act on the selected one). **Aim at a point** turns the camera towards a clicked point without moving it. **Copy this move** starts from a ready-made move, with its aimed points and distances. Saved moves are relative to the product's size and front, so they fit any product; they stay in the browser and can be exported / imported as a JSON file (dropping the file on the window works too). Export works as for the ready-made moves.
-- **Moving parts**: when a group has a move, this box appears under the keyframes. Click a keyframe, then set how far each group is at that keyframe (e.g. the door at 0% at the start, 100% at the end). Between two keyframes the parts move with the camera, with the same smoothness; the keyframe pictures, the exported frames, their masks and the MP4 follow them. **Auto** leaves a keyframe in between the keyframes around it (the first one takes the amount of the Model tab, the last ones keep the amount of the keyframe before them). The amounts belong to the groups of the file and follow their keyframe when keyframes are added, deleted or moved. Outside the Video mode, the amount of the Model tab is used again. The framing of the moves is measured with every part at rest, so an opening door does not shift the camera.
+- **Moving parts**: when a group has a move, this box appears under the keyframes. Click a keyframe, then set how far each group is at that keyframe (e.g. the door at 0% at the start, 100% at the end). Every keyframe keeps its own value for each group: changing one changes only that keyframe. A new keyframe starts from the values of the previous one, and the values are fixed the first time the Video mode is opened, so later changes in the Model tab do not touch frames that already have values. Between two keyframes the parts move with the camera, with the same smoothness; the keyframe pictures, the exported frames, their masks and the MP4 follow them. The amounts belong to the groups of the file and follow their keyframe when keyframes are added, deleted or moved. Outside the Video mode, the amount of the Model tab is used again. The framing of the moves is measured with every part at rest, so an opening door does not shift the camera.
 
 ### 5. Create tab, Photo: the product in a photo
 ![The Photo mode: the perspective square on an example photo](docs/img/5-photo.png)
 
 Puts the grey product into a photo of a setting, with the photo's perspective. See the next section.
+
+
+## Right-click menu
+
+Right click on the model (Model tab, Packshot, Photo and Video) opens a radial menu around the cursor; what it offers depends on what is under the cursor. The wheel button pans; in Photo, right drag still turns the product.
+
+- **New group** (then a naming bar at the bottom of the view), **Groups ›** (choose or add this part to a group), **Movement ›** and **Pivot** (groups only: a single part that must move first becomes a group), **Opacity ›**, **Interior light ›**, **Solo**, **Hide**, **Show all** (in Video: **New frame**), **Cancel**.
+- Side menus open on hover. The switch in the middle chooses **Piece** or **Group** as the target when the part belongs to a group.
+- In Video, **Movement** sets the amount for the selected frame only.
 
 ## Product in a photo (Photo mode)
 Puts the grey product into a photo of a setting (a kitchen, a worktop, a table), with the photo's perspective, so that an AI can then generate the final image with the product exactly where you want it.

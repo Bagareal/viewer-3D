@@ -189,6 +189,14 @@ export function setPartOpacity(v) {
   allMeshes(selRow.node).forEach(m => { m.userData.op = v; });
   applyMaterials(); drawOpacity();
 }
+// The same on any list of meshes (a group, or the part under the right-click menu).
+export const opacityOf = opOf;
+export function setOpacityOf(ms, v) { ms.forEach(m => { m.userData.op = v; }); applyMaterials(); drawOpacity(); }
+export const darkOf = darkOfMs;
+export function setDarkOf(ms, v) { ms.forEach(m => { if (v > 0) m.userData.dark = v; else delete m.userData.dark; }); invalidate(); drawDark(); }
+export function setVisible(ms, on) { ms.forEach(m => { m.visible = on; }); refreshChecks(); }
+export function isolate(ms) { if (!rootNode) return; const keep = new Set(ms); allMeshes(rootNode).forEach(m => { m.visible = keep.has(m); }); refreshChecks(); }
+export const partName = m => { const r = meshRow.get(m); return r ? r.node.name || r.node.meshes[0]?.name || '—' : m?.name || '—'; };
 export function resetOpacity() {
   if (!model) return;
   model.traverse(o => { if (o.isMesh) delete o.userData.op; });

@@ -35,7 +35,7 @@ pmrem.dispose();
 export const cam = new THREE.PerspectiveCamera(30, 1, .001, 100);
 export const ctr = new OrbitControls(cam, renderer.domElement);
 ctr.enableDamping = true; ctr.dampingFactor = .12; ctr.screenSpacePanning = true;
-ctr.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
+ctr.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: -1 }; // the right button opens the context menu (menu.js)
 renderer.domElement.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }); // no autoscroll on wheel click
 
 export const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 96), new THREE.MeshLambertMaterial({ color: 0xd8d8d5 }));
