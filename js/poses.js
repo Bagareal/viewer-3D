@@ -383,7 +383,7 @@ function ensureTc() {
   tc = new TransformControls(cam, renderer.domElement); tc.setSize(.85); tc.setSpace('world');
   gizmoScene.add(tc.getHelper());
   tc.addEventListener('change', invalidate);
-  tc.addEventListener('dragging-changed', e => { ctr.enabled = !e.value; if (!e.value) { save(); notify(); } });
+  tc.addEventListener('dragging-changed', e => { ctr.enabled = !e.value; if (!e.value) { save(); notify(); onGizmoEnd.forEach(f => f(gizmoFor)); } });
   tc.addEventListener('objectChange', fromProxy);
 }
 // Drawn over the view only: never in the exported images.
@@ -392,6 +392,7 @@ afterDraw.unshift(() => {
   renderer.autoClear = false; renderer.clearDepth();
   try { renderer.render(gizmoScene, cam); } finally { renderer.autoClear = true; }
 });
+export const onGizmoEnd = []; // called with the group when its 3D handle was dragged
 export const gizmoBusy = () => !!(tc && tc.object && (tc.dragging || tc.axis));
 export function showGizmo(g, mode) {
   if (g && g.kind === 'free') {

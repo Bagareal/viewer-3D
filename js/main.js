@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
 import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -290,6 +290,13 @@ function drawGroups() {
   drawVideoParts();
 }
 changed.push(drawGroups);
+// In the Video, moving a group with its handle sets that group at the selected frame (the handle shows the full move).
+const posed = new Set(); // moved with no frame selected: they take the frame added next
+onGizmoEnd.push(g => {
+  if (!g || panel !== 'video' || !model) return;
+  if (sel < 0) { posed.add(g); return; }
+  setKey(g, sel, 1, move.keys.length - 1); queueThumbs(); drawVideoParts();
+});
 seg('grpTools', [{ v: 'click', key: 'grpToolClick' }, { v: 'rect', key: 'grpToolRect' }], 'click', v => { gsel.tool = v; rotateBack(); drawGroups(); });
 seg('grpKinds', ['none', 'hinge', 'flap', 'slide', 'free'].map(v => ({ v, key: 'k_' + v })), 'none', v => { if (editing) { handles = v === 'free'; hmode = 'translate'; setKind(editing, v); drawGroups(); } });
 seg('grpFreeModes', [{ v: 'translate', key: 'grpFreeMove' }, { v: 'rotate', key: 'grpFreeRot' }], 'translate', v => { hmode = v; handles = true; drawGroups(); });
@@ -452,12 +459,13 @@ async function makeThumbs() {
   if (thumbAgain) { thumbAgain = false; queueThumbs(); }
 }
 const markFrame = () => { [...$('frames').querySelectorAll('.frame')].forEach((b, i) => b.classList.toggle('on', i === sel)); ['keyUpdate', 'keyDel'].forEach(id => $(id).disabled = sel < 0 || (id === 'keyDel' && move.keys.length <= 2)); drawVideoParts(); };
-function toKey(i) { stopMove(); clearPreset(); sel = i; markFrame(); if (model) goToKey(move, i); }
+function hideHandles() { if (handles) { handles = false; drawGroups(); } }
+function toKey(i) { stopMove(); clearPreset(); sel = i; hideHandles(); markFrame(); if (model) goToKey(move, i); }
 function stopMove() { stop(); $('movePlay').textContent = t('movePlay'); queueThumbs(); invalidate(); }
 // Plays the clips from keyframe a to keyframe b (the whole move by default); each frame flashes as the camera reaches it.
 function playRange(a = 0, b = lastKey()) {
   if (!model || move.keys.length < 2) return;
-  stopMove(); clearPreset(); $('movePlay').textContent = t('moveStop');
+  stopMove(); clearPreset(); hideHandles(); $('movePlay').textContent = t('moveStop');
   let reached = a;
   play(move, stopMove, a, b, pos => { const k = Math.floor(pos + 1e-4); if (k > reached) { reached = k; flashFrame(k); } });
 }
@@ -497,6 +505,7 @@ $('mvNew').onclick = () => setMove({ name: '', keys: [] });
 $('keyAdd').onclick = () => editKeys(() => {
   const i = sel >= 0 ? sel + 1 : move.keys.length;
   move.keys.splice(i, 0, keyFromCamera(move.keys[i - 1])); keysInsert(i, move.keys.length - 1); sel = i;
+  posed.forEach(g => { if (groups.includes(g)) setKey(g, i, 1, move.keys.length - 1); }); posed.clear();
 });
 $('keyUpdate').onclick = () => editKeys(() => { if (sel >= 0) move.keys[sel] = keyFromCamera(move.keys[sel - 1]); });
 $('keyDel').onclick = () => editKeys(() => { if (sel < 0 || move.keys.length <= 2) return; move.keys.splice(sel, 1); keysRemove(sel, move.keys.length - 1); sel = Math.min(sel, lastKey()); });

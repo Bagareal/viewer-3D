@@ -70,6 +70,7 @@ Right click on the model (Model tab, Packshot, Photo and Video) opens a radial m
 - **New group** (then a naming bar at the bottom of the view), **Groups ›** (choose or add this part to a group), **Movement ›** and **Pivot** (groups only: a single part that must move first becomes a group), **Opacity ›**, **Interior light ›**, **Solo**, **Hide**, **Show all** (in Video: **New frame**), **Cancel**.
 - Side menus open on hover. The switch in the middle chooses **Piece** or **Group** as the target when the part belongs to a group.
 - In Video, **Movement** sets the amount for the selected frame only.
+- In Video, moving a group with its arrows sets it at the selected frame (or at the frame you add next if none is selected); the other frames keep their values. The arrows are hidden while a frame or the preview plays.
 - **Free** shows the 3D arrows on the model, in every mode. **Pivot** shows only a cross cursor: click the point on the model and the rings to turn the group around it appear. A click in the empty (or Esc) takes the arrows, rings and cross off the view; the pivot stays with the group.
 - While a side menu is open the rest of the ring fades; the item under the pointer moves out and grows.
 
