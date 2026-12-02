@@ -137,7 +137,7 @@ input[type=range]{width:100%;accent-color:var(--accent);margin:0}
 .nm{flex:1;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .op{flex:none;font-size:10px;color:var(--accent)}
 .opname{margin:0 0 6px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.solo,.ex{flex:none;padding:0 6px;font-size:11px;line-height:18px}
+.solo,.ex,.gb{flex:none;padding:0 6px;font-size:11px;line-height:18px}
 .solo{visibility:hidden}
 .node>.line:hover .solo{visibility:visible}
 .ex{display:none;color:var(--mute)}
@@ -332,3 +332,8 @@ button.pick.on{background:var(--accent);color:var(--ink);border-color:var(--acce
 .rm-it.rm-in{animation:rmIn .26s cubic-bezier(.2,.9,.3,1.2) backwards}
 @keyframes rmIn{from{transform:translate(calc(var(--ux,0) * -132px),calc(var(--uy,0) * -132px)) scale(.3);opacity:0}}
 @media (prefers-reduced-motion:reduce){.rm-it,.rm-it.rm-in{transition:none;animation:none}}
+
+#gpick{position:fixed;z-index:30;min-width:170px;max-width:240px;padding:6px;border-radius:10px;background:var(--panel);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:2px}
+#gpick button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:5px 8px;border:0;border-radius:6px;background:none;color:var(--text);font-size:12.5px;text-align:left}
+#gpick button:hover{background:#4a3c1f;box-shadow:inset 3px 0 var(--accent)}
+#gpick .gh{padding:2px 8px 4px;font-size:11px;color:var(--mute)}

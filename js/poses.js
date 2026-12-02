@@ -281,6 +281,37 @@ export function addToGroup(g, mesh) {
   if (g.hidden) add.forEach(m => { m.visible = false; });
   rebuild(); refreshChecks();
 }
+// A part leaves its group (the group goes away when it was the last one).
+export function removeFromGroup(g, mesh) {
+  const out = new Set(unitOf(mesh)); g.meshes = g.meshes.filter(m => !out.has(m)); out.forEach(m => { if (g.hidden) m.visible = true; });
+  g.roots = roots(g.meshes); g.m = null; if (!g.meshes.length) groups.splice(groups.indexOf(g), 1);
+  rebuild(); refreshChecks();
+}
+export function addMeshesToGroup(g, ms) {
+  const meshes = [...new Set([...g.meshes, ...ms])]; claim(meshes, g); g.meshes = meshes; g.roots = roots(meshes); g.m = null;
+  if (g.hidden) ms.forEach(m => { m.visible = false; });
+  rebuild(); refreshChecks();
+}
+// Parts that belong to no group but sit inside the space of this one and are not bigger than it: probably forgotten.
+export function forgottenFor(g) {
+  if (!model || !g || !g.meshes.length) return [];
+  return atRest(() => {
+    const B = localBox(g.meshes), d = diagOf(B), big = B.clone().expandByScalar(d * .04), out = [];
+    units.forEach(u => {
+      if (u.some(m => groupOf(m))) return;
+      const b = localBox(u); if (b.isEmpty() || diagOf(b) > d * .5) return; // small parts that touch or sit in the group's space
+      if (big.intersectsBox(b)) out.push(u);
+    });
+    return out;
+  });
+}
+// Marks (purple) or unmarks the parts given; only one mark at a time.
+let marked = [];
+export function markParts(list) {
+  marked.forEach(m => { if (tint.get(m) === 'maybe') tint.delete(m); });
+  marked = list.flat(); marked.forEach(m => { if (!tint.has(m)) tint.set(m, 'maybe'); });
+  applyMaterials(); invalidate();
+}
 export const groupOf = m => groups.find(g => g.meshes.includes(m)) || null;
 
 // ---------- choosing the parts of a group

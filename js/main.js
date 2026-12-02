@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
-import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
+import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, rowGroupHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect } from './model.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, removeFromGroup, addMeshesToGroup, forgottenFor, markParts, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -241,6 +241,31 @@ function clearHandles() {
   if (had && panel === 'video' && sel >= 0 && model) { partsAt(sel, move.keys.length - 1); queueThumbs(); invalidate(); }
 }
 const pct = a => Math.round(a * 100) + '%';
+// Parts that sit inside the space of the group being edited but are not in any group (found again when the group changes).
+let left = [], leftKey = '';
+function drawLeft() {
+  const g = editing && !gsel.on && panel === 'model' ? editing : null;
+  const key = g ? `${g.name}|${g.meshes.length}|${groups.length}|${groups.reduce((a, x) => a + x.meshes.length, 0)}` : '';
+  if (key !== leftKey) { leftKey = key; left = g ? forgottenFor(g) : []; markParts([]); }
+  $('grpLeftBox').hidden = !left.length;
+  if (left.length) $('grpLeft').textContent = t('grpLeft').replace('{n}', left.flat().length);
+}
+$('grpLeftShow').onclick = () => markParts(left);
+$('grpLeftAdd').onclick = () => { if (editing && left.length) { addMeshesToGroup(editing, left.flat()); } };
+// ⊕ on a name of the list: the group to put the part in (or a new one).
+let gpick = null;
+const closePick = () => { if (gpick) { gpick.remove(); gpick = null; } };
+rowGroupHook.fn = (ms, btn) => {
+  closePick(); if (!model || gsel.on) return;
+  gpick = document.createElement('div'); gpick.id = 'gpick';
+  const add = (text, right, fn) => { const b = document.createElement('button'); b.append(text); if (right) { const r = document.createElement('span'); r.textContent = right; b.append(r); } b.onclick = () => { closePick(); fn(); }; gpick.append(b); };
+  add(t('mNew'), '', () => { if (panel === 'help') showPanel('model'); editing = null; stopPicking(); startSelect(null); toggleMeshes(ms); rotateBack(); drawGroups(); $('grpName').focus(); });
+  groups.forEach(g => add(g.name, '', () => addMeshesToGroup(g, ms)));
+  document.body.append(gpick); const r = btn.getBoundingClientRect();
+  gpick.style.left = Math.min(r.left, innerWidth - gpick.offsetWidth - 8) + 'px'; gpick.style.top = Math.min(r.bottom + 4, innerHeight - gpick.offsetHeight - 8) + 'px';
+};
+addEventListener('pointerdown', e => { if (gpick && !gpick.contains(e.target)) closePick(); }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape') closePick(); });
 const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5.5 5 12 5s10.5 7 10.5 7-4 7-10.5 7S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>';
 function drawGroups() {
@@ -259,6 +284,7 @@ function drawGroups() {
     row.append(eye, go, amt, del); box.append(row);
   });
   $('grpRest').hidden = !groups.some(g => g.kind !== 'none' && g.amount > 0);
+  drawLeft();
   $('grpNew').hidden = gsel.on;
   $('grpSel').hidden = !gsel.on; $('grpBusy').hidden = !gsel.on;
   if (gsel.on) {
@@ -702,7 +728,16 @@ initMenu({
   panel: () => panel,
   frameHere: () => panel === 'video' && sel >= 0 && moving().length > 0,
   newGroup: mesh => { if (!model) return; if (panel === 'help') showPanel('model'); editing = null; stopPicking(); startSelect(null); if (mesh) toggleMesh(mesh); rotateBack(); drawGroups(); $('grpName').focus(); },
-  pivot: g => { if (!g) return; editGroup(g, false); startPicking('pivot'); },
+  // Pivot works on any group: a still one becomes a free move at once; a door, flap or drawer asks first.
+  pivot: g => {
+    if (!g) return;
+    if (g.kind !== 'free') {
+      if (g.kind !== 'none' && !confirm(t('mPivotAsk').replace('{k}', t('k_' + g.kind)))) return;
+      if (panel === 'video' && g.kind === 'none') zeroKeys(g, move.keys.length);
+      setKind(g, 'free');
+    }
+    editGroup(g, false); startPicking('pivot');
+  },
   handles: (g, mode) => { if (!g) return; if (mode) hmode = mode; editGroup(g, !!mode); }, // the arrows of a free move, from the menu
   newFrame: () => $('keyAdd').click(),
   // In the Video a group that starts to move begins at rest in every frame; the frame you work on is then set by hand.

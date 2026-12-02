@@ -73,6 +73,8 @@ Right click on the model (Model tab, Packshot, Photo and Video) opens a radial m
 - In Video, moving a group with its arrows sets it at the selected frame (or at the frame you add next if none is selected); the other frames keep their values. The arrows are hidden while a frame or the preview plays.
 - **Free** shows the 3D arrows on the model, in every mode. **Pivot** shows only a cross cursor: click the point on the model and the rings to turn the group around it appear. A click in the empty (or Esc) takes the arrows, rings and cross off the view; the pivot stays with the group.
 - Like in Fusion, a click in the empty (or Esc) ends what you were doing: nothing stays chosen. Clicking a part of a group chooses that group, clicking any other part leaves the previous group; changing tab leaves nothing chosen.
+- **Pivot** works on any group: a still group becomes a free move at once, then click the point and the rings to turn it appear (a door, flap or drawer asks first, because it loses its own settings).
+- **Parts left behind:** in the Model tab, when a group is chosen, small parts that sit in its space but belong to no group are listed (**Show them** marks them in purple, **Add them** puts them in). In the list of parts, **⊕** puts a part in a group or a new one; in the menu, **Groups ›** also has **Remove from group**.
 - **Movement › Put the group back as it was** (every mode): the group goes back to its starting position, at rest in the Model tab and in every camera move (for a free move, the pose is undone). In Video, **All at rest in this move** only empties the current camera move.
 - While a side menu is open the rest of the ring fades; the item under the pointer moves out and grows.
 

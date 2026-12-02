@@ -4,7 +4,7 @@
 // alone (the switch in the middle), in every mode (Model, Packshot, Photo, Video).
 import { ao, invalidate } from './viewer.js';
 import { model, meshAt, pick, unitOf, partName, opacityOf, setOpacityOf, darkOf, setDarkOf, setVisible, isolate, resetOpacity } from './model.js';
-import { groups, groupOf, setKind, setHidden, addToGroup, KINDS } from './poses.js';
+import { groups, groupOf, setKind, setHidden, addToGroup, removeFromGroup, KINDS } from './poses.js';
 import { t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
@@ -70,7 +70,7 @@ function items() {
     { id: 'new', ic: 'plus', lb: t('mNew'), on: true, act: () => ctx.newGroup(S.mesh) },
     { id: 'groups', ic: 'groups', lb: t('mGroups') + ' ›', on: groups.length > 0, fly: flyGroups },
     { id: 'move', ic: 'move', lb: t('mMove') + ' ›', on: !!g, fly: flyMove, why: 'mNeedGroup' },
-    { id: 'pivot', ic: 'pivot', lb: t('mPivot'), on: !!g && g.kind === 'free', act: () => ctx.pivot(g), why: 'mNeedFree' },
+    { id: 'pivot', ic: 'pivot', lb: t('mPivot'), on: !!g, act: () => ctx.pivot(g), why: 'mNeedGroup' },
     { id: 'op', ic: 'op', lb: t('mOpacity') + ' ›', on: any, fly: flyOpacity },
     { id: 'light', ic: 'light', lb: t('mLight') + ' ›', on: any, fly: flyLight },
     { id: 'solo', ic: 'solo', lb: t('mSolo'), on: any, act: () => isolate(targetMeshes()) },
@@ -189,5 +189,9 @@ function flyGroups(f) {
       }
     });
   });
-  if (S.mesh && !adding) { f.append(el('div', 'rm-sep')); row(f, t('mAddTo'), { right: '›', click: () => { S.mode = 'add'; redoFly(); } }); }
+  if (S.mesh && !adding) {
+    f.append(el('div', 'rm-sep')); row(f, t('mAddTo'), { right: '›', click: () => { S.mode = 'add'; redoFly(); } });
+    const own = groupOf(S.mesh);
+    if (own) row(f, t('mRemove').replace('{g}', own.name), { click: () => { removeFromGroup(own, S.mesh); close(); ctx.refresh(); } });
+  }
 }

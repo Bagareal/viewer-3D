@@ -118,7 +118,9 @@ function buildParts(root) {
     const so = document.createElement('button'); so.className = 'solo'; so.textContent = t('solo');
     const ex = document.createElement('button'); ex.className = 'ex'; ex.textContent = '✦'; ex.title = t('exMark');
     const op = document.createElement('span'); op.className = 'op'; op.hidden = true;
-    line.append(tw, cb, nm, op, so, ex); el.append(line);
+    const gb = document.createElement('button'); gb.className = 'solo gb'; gb.textContent = '⊕'; gb.title = t('grpAddTo');
+    gb.onclick = e => { e.stopPropagation(); rowGroupHook.fn?.(allMeshes(node), gb); };
+    line.append(tw, cb, nm, op, so, gb, ex); el.append(line);
     if (kids) {
       const k = document.createElement('div'); k.className = 'kids';
       node.children.forEach(c => k.append(mkNode(c, depth + 1))); el.append(k);
@@ -146,6 +148,8 @@ function buildParts(root) {
 
 // While a group of moving parts is being chosen, a click on a name adds / removes it instead (poses.js).
 export const listHook = { fn: null };
+// The ⊕ button of a name in the list: put the part in a group (main.js shows the choice).
+export const rowGroupHook = { fn: null };
 
 // ---------- opacity of a part: the part chosen in the list (click its name) or on the model
 let selRow = null;
