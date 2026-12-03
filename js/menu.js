@@ -111,7 +111,7 @@ function render(anim) {
     const a = (-90 + 36 * i) * Math.PI / 180, x = Math.round(R * Math.cos(a)), y = Math.round(R * Math.sin(a)); pos.push([x, y]);
     const b = el('button', 'rm-it' + (it.on ? '' : ' rm-off')), lx = Math.round(R + LR * Math.cos(a)), ly = Math.round(R + LR * Math.sin(a));
     b.innerHTML = `<svg class="rm-sh" viewBox="0 0 ${2 * R} ${2 * R}">${!it.on && it.why ? `<title>${t(it.why)}</title>` : ''}<path d="${wedge(i)}"/></svg>` +
-      `<div class="rm-lb" style="left:${lx - 28}px;top:${ly - 22}px">${SVG(ICON[it.ic])}<span>${it.lb}</span></div>`;
+      `<div class="rm-lb" style="left:${lx - 28}px;top:${ly - 22}px">${SVG(ICON[it.ic])}<span>${it.id === 'new' ? it.lb.replace(' ', '<br>') : it.lb}</span></div>`; // New group is on two lines
     if (anim) { b.classList.add('rm-in'); b.style.animationDelay = i * 18 + 'ms'; }
     b.onmouseenter = () => {
       ctx.pivotDot?.(it.id === 'pivot' && it.on && S.scope === 'group' ? S.g : null); // the saved pivot shows while the pointer is on Pivot
