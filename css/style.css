@@ -23,6 +23,8 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/
 #stage #gizmo{position:absolute;top:8px;right:8px;width:150px;height:150px;z-index:1;touch-action:none}
 #zoom{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:8px;background:rgba(29,31,34,.82);border:1px solid #3a3e44}
 #zoom[hidden]{display:none}
+#pickBar{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:5;padding:6px 12px;border-radius:8px;background:rgba(29,31,34,.92);border:1px solid var(--accent);color:#f1f2f3;font-size:13px;pointer-events:none;max-width:calc(100% - 24px);text-align:center}
+#pickBar[hidden]{display:none}
 #hist{position:absolute;left:10px;top:8px;z-index:3;display:inline-flex;gap:2px;padding:3px;border-radius:8px;background:rgba(29,31,34,.82);border:1px solid #3a3e44}
 #hist[hidden]{display:none}
 #hist button{min-width:30px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:#e6e8ea;font:600 17px/1 inherit;cursor:pointer}

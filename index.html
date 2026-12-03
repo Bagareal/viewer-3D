@@ -19,6 +19,7 @@
   <p id="nav" data-t="nav" hidden></p>
   <div id="zoom" hidden><button id="zOut" data-ttl="zoomOut" aria-label="-">&minus;</button><button id="zVal" data-ttl="zoomReset">100%</button><button id="zIn" data-ttl="zoomIn" aria-label="+">+</button></div>
   <div id="hist" hidden><button id="undoBtn" data-ttl="undo" aria-label="Undo" disabled>&#8630;</button><button id="redoBtn" data-ttl="redo" aria-label="Redo" disabled>&#8631;</button></div>
+  <div id="pickBar" hidden></div>
   <div id="marks"></div>
   <div id="selRect" hidden></div>
   <div id="chip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9"/></svg><h1 id="name"></h1><button id="load" data-pick></button></div>
@@ -228,6 +229,7 @@
               <input type="range" id="grpDist" min="5" max="200" value="75"></div>
             <div class="row" id="grpFlips"><button id="grpSide" data-t="grpSide"></button><button id="grpOut" data-t="grpOut"></button><button id="grpDir" data-t="grpDir"></button></div>
             <div id="grpFreeBox"><div class="seg" id="grpFreeModes"></div>
+              <p class="hint" id="pivState"></p>
               <div class="row nowrap"><button id="grpPivot" class="pick" data-t="grpPivot"></button><button class="link" id="grpPivotReset" data-t="grpPivotReset"></button></div>
               <button class="link" id="grpFreeReset" data-t="grpFreeReset"></button>
               <p class="hint" data-t="grpFreeHint"></p><p class="hint" data-t="grpPivotHint"></p></div>

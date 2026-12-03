@@ -446,8 +446,22 @@ function ensureTc() {
   tc.addEventListener('objectChange', fromProxy);
 }
 // Drawn over the view only: never in the exported images.
+// A small ball at the pivot of the chosen free group (drawn over the view only, like the handle).
+const pivotDot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff9a2e, depthTest: false, transparent: true, opacity: .95 }));
+pivotDot.renderOrder = 999; pivotDot.visible = false; gizmoScene.add(pivotDot);
+let dotFor = null;
+export function showPivotDot(g) { dotFor = g && g.kind === 'free' && g.free ? g : null; if (!dotFor) pivotDot.visible = false; invalidate(); }
+function placeDot() {
+  if (!dotFor || !model) { pivotDot.visible = false; return; }
+  const f = dotFor.free, a = dotFor.cur ?? 1;
+  model.updateWorldMatrix(true, false);
+  pivotDot.position.copy(new V(...f.p).addScaledVector(new V(...f.off), a)).applyMatrix4(model.matrixWorld);
+  pivotDot.scale.setScalar(Math.max(1e-6, cam.position.distanceTo(pivotDot.position) * .011)); // the same size on screen
+  pivotDot.visible = true; pivotDot.updateMatrixWorld(true);
+}
 afterDraw.unshift(() => {
-  if (!tc || !tc.object) return;
+  placeDot();
+  if ((!tc || !tc.object) && !pivotDot.visible) return;
   renderer.autoClear = false; renderer.clearDepth();
   try { renderer.render(gizmoScene, cam); } finally { renderer.autoClear = true; }
 });
@@ -504,10 +518,12 @@ export function setPivotAt(g, hit) {
   g.m = computeMotion(g); g.amount = 1;
   const F = motionMatrix(g, 1); // where the group is now: bring the point back to the group at rest
   setPivot(g, model.worldToLocal(pw).applyMatrix4(F.invert()));
+  g.free.own = true; save(); // a pivot chosen by hand (not the middle of the group)
 }
 export function resetPivot(g) {
   if (!g || g.kind !== 'free' || !g.free) return;
   setPivot(g, atRest(() => localBox(g.meshes).getCenter(new V())));
+  g.free.own = false; save();
 }
 export function resetFree(g) { if (!g.free) return; g.free.ang = 0; g.free.ax = [0, 1, 0]; g.free.off = [0, 0, 0]; g.m = null; rebuild(); }
 

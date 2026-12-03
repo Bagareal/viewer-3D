@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
 import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, rowGroupHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect, selectedMeshes, selectedCount, isSelected, getModelState, setModelState, explodeMode } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, removeFromGroup, addMeshesToGroup, forgottenFor, markParts, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts, getGroupState, setGroupState } from './poses.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, removeFromGroup, addMeshesToGroup, forgottenFor, markParts, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts, getGroupState, setGroupState, showPivotDot } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -320,6 +320,8 @@ function drawGroups() {
   if (picking === 'pivot' && !(g && g.kind === 'free')) stopPicking();
   showGizmo(g && g.kind === 'free' && handles && !picking && !gsel.on ? g : null, hmode);
   if (g && g.kind === 'free') { markValue('grpFreeModes', gizmoMode()); $('grpAmountVal').textContent = pct(g.amount); }
+  $('pivState').textContent = g && g.kind === 'free' && g.free ? t(g.free.own ? 'pivOwn' : 'pivCentre') : '';
+  showPivotDot(g && g.kind === 'free' && !gsel.on ? g : null); // the ball at the pivot, whatever the tab
   drawVideoParts();
 }
 changed.push(drawGroups);
@@ -517,10 +519,10 @@ function playMove() { stopPicking(); sel = -1; drawMove(); playRange(); }
 function startPicking(kind) {
   if (!model) return;
   const again = picking === kind; stopPicking(); if (again) return;
-  stopMove(); picking = kind; $('stage').classList.add('picking'); if (kind === 'pivot') { handles = false; drawGroups(); }
+  stopMove(); picking = kind; $('stage').classList.add('picking'); $('pickBar').textContent = t(kind === 'pivot' ? 'pickPivot' : 'pickAim'); $('pickBar').hidden = false; if (kind === 'pivot') { handles = false; drawGroups(); }
   $(kind === 'pivot' ? 'grpPivot' : 'aimPick').classList.add('on');
 }
-function stopPicking() { picking = ''; $('stage').classList.remove('picking'); document.querySelectorAll('button.pick.on').forEach(b => b.classList.remove('on')); }
+function stopPicking() { picking = ''; $('stage').classList.remove('picking'); $('pickBar').hidden = true; document.querySelectorAll('button.pick.on').forEach(b => b.classList.remove('on')); }
 function usePivot(hit) { stopPicking(); if (editing) { setPivotAt(editing, hit); hmode = 'rotate'; handles = true; drawGroups(); } } // then the rings turn the group around that point
 function usePoint(p) {
   const kind = picking; stopPicking();
@@ -746,6 +748,8 @@ initMenu({
     editGroup(g, false); startPicking('pivot');
   },
   pivotPick: g => { if (g && g.kind === 'free') { editGroup(g, false); startPicking('pivot'); } },
+  pivotCentre: g => { if (g && g.kind === 'free') { resetPivot(g); hmode = 'rotate'; editGroup(g, true); } },
+  pivotDot: g => showPivotDot(g && g.kind === 'free' ? g : editing && editing.kind === 'free' && !gsel.on ? editing : null), // the ball while the pointer is on Pivot in the menu
   handles: (g, mode) => { if (!g) return; if (mode) hmode = mode; editGroup(g, !!mode); }, // the arrows of a free move, from the menu
   newFrame: () => $('keyAdd').click(),
   // In the Video a group that starts to move begins at rest in every frame; the frame you work on is then set by hand.

@@ -51,7 +51,7 @@ export function initMenu(c) {
   addEventListener('keydown', e => { if (e.key === 'Escape' && S) close(); });
 }
 export const menuOpen = () => !!S;
-export function close() { S = null; if (box) { box.hidden = true; box.innerHTML = ''; } }
+export function close() { S = null; ctx?.pivotDot?.(null); if (box) { box.hidden = true; box.innerHTML = ''; } }
 
 function open(x, y) {
   if (!model || !ctx.canUse()) return;
@@ -70,7 +70,7 @@ function items() {
     { id: 'new', ic: 'plus', lb: t('mNew'), on: true, act: () => ctx.newGroup(S.mesh) },
     { id: 'groups', ic: 'groups', lb: t('mGroups') + ' ›', on: groups.length > 0, fly: flyGroups },
     { id: 'move', ic: 'move', lb: t('mMove') + ' ›', on: !!g, fly: flyMove, why: 'mNeedGroup' },
-    { id: 'pivot', ic: 'pivot', lb: t('mPivot'), on: !!g, act: () => ctx.pivot(g), why: 'mNeedGroup' },
+    { id: 'pivot', ic: 'pivot', lb: t('mPivot') + ' ›', on: !!g, fly: flyPivot, act: () => ctx.pivot(g), why: 'mNeedGroup' }, // a click: the rings; hover: the pivot's own menu
     { id: 'op', ic: 'op', lb: t('mOpacity') + ' ›', on: any, fly: flyOpacity },
     { id: 'light', ic: 'light', lb: t('mLight') + ' ›', on: any, fly: flyLight },
     { id: 'solo', ic: 'solo', lb: t('mSolo'), on: any, act: () => isolate(targetMeshes()) },
@@ -103,12 +103,13 @@ function render(anim) {
     if (anim) { b.classList.add('rm-in'); b.style.animationDelay = i * 18 + 'ms'; }
     if (!it.on) b.title = it.why ? t(it.why) : '';
     b.onmouseenter = () => {
+      ctx.pivotDot?.(it.id === 'pivot' && it.on && S.scope === 'group' ? S.g : null); // the saved pivot shows while the pointer is on Pivot
       wrap.querySelectorAll('.rm-it.on').forEach(o => o.classList.remove('on'));
       if (it.on && it.fly) { b.classList.add('on'); S.fly = it.id; showFly(it, pos[i]); } else { S.fly = null; hideFly(); }
       wrap.classList.toggle('rm-flying', !!S.fly); // the rest of the ring fades while a side menu is open
     };
-    if (it.on && !it.fly) b.onclick = () => { it.act(); close(); ctx.refresh(); };
-    if (it.on && it.fly) b.onclick = () => { b.onmouseenter(); };
+    if (it.on && it.act) b.onclick = () => { it.act(); close(); ctx.refresh(); };
+    else if (it.on && it.fly) b.onclick = () => { b.onmouseenter(); };
     wrap.append(b);
     if (keepFly === it.id && it.on) { b.classList.add('on'); wrap.classList.add('rm-flying'); queueMicrotask(() => S && showFly(it, pos[i])); }
   });
@@ -119,17 +120,22 @@ function render(anim) {
 let flyEl = null;
 function hideFly() { if (flyEl) { flyEl.remove(); flyEl = null; } }
 function showFly(it, [px, py]) {
-  hideFly(); S.mode = 'go';
+  hideFly(); S.mode = 'go'; S.flyAt = [px, py];
   const f = el('div', 'rm-fly'); flyEl = f; box.append(f);
-  it.fly(f); placeFly(f, py);
+  it.fly(f); placeFly(f, [px, py]);
 }
-function placeFly(f, py) {
-  const W = box.clientWidth, H = box.clientHeight, w = f.offsetWidth, h = f.offsetHeight;
-  let left = S.cx + R + 40; if (left + w > W - 6) left = S.cx - R - 40 - w;
-  f.style.left = Math.max(6, left) + 'px';
-  f.style.top = Math.max(6, Math.min(H - h - 6, S.cy + py - 24)) + 'px';
+// The card sits just outside its button, on the line from the middle of the menu through the button: under
+// Interior light it is below, centred on it; at the top right it is up and to the right. Kept inside the view.
+function placeFly(f, [px, py]) {
+  const W = box.clientWidth, H = box.clientHeight, w = f.offsetWidth, h = f.offsetHeight, gap = 12;
+  const ux = px / R, uy = py / R, out = R + 32 + gap;
+  const ax = S.cx + ux * out, ay = S.cy + uy * out; // the point just beyond the button
+  const sx = Math.max(-1, Math.min(1, ux / .5)), sy = Math.max(-1, Math.min(1, uy / .5)); // 0 = centred on the button, +-1 = beside it
+  let left = ax + sx * w / 2 - w / 2, top = ay + sy * h / 2 - h / 2;
+  f.style.left = Math.round(Math.max(6, Math.min(W - w - 6, left))) + 'px';
+  f.style.top = Math.round(Math.max(6, Math.min(H - h - 6, top))) + 'px';
 }
-const redoFly = () => { if (flyEl) { const it = items().find(i => i.id === S.fly); if (it) { const p = flyEl.style.top; flyEl.innerHTML = ''; it.fly(flyEl); flyEl.style.top = p; } } };
+const redoFly = () => { if (flyEl) { const it = items().find(i => i.id === S.fly); if (it) { flyEl.innerHTML = ''; it.fly(flyEl); placeFly(flyEl, S.flyAt); } } };
 function row(f, text, o = {}) {
   const b = el('button', 'rm-row' + (o.on ? ' on' : '')); b.append(el('span', '', text));
   if (o.right) b.append(el('span', 'rm-r', o.right));
@@ -154,12 +160,21 @@ function flyMove(f) {
     f.append(el('div', 'rm-sep'));
     row(f, t('mHandMove'), { click: () => { ctx.handles(g, 'translate'); close(); } });
     row(f, t('mHandRot'), { click: () => { ctx.handles(g, 'rotate'); close(); } });
-    row(f, t('mPivotSet'), { click: () => { ctx.pivotPick(g); close(); } });
   }
   f.append(el('div', 'rm-sep'));
   row(f, t('mBack'), { off: g.kind === 'none', click: () => { ctx.restGroup(g); close(); ctx.refresh(); } });
   if (ctx.panel() === 'video') row(f, t('mBackMove'), { click: () => { ctx.restMove(); close(); ctx.refresh(); } });
   f.append(el('div', 'rm-head', t(ctx.panel() === 'video' ? 'mBackHintV' : 'mBackHint')));
+}
+function flyPivot(f) {
+  const g = S.g; if (!g) return;
+  head(f, g.name);
+  if (g.kind === 'free') {
+    row(f, t('mPivotRings'), { click: () => { ctx.pivot(g); close(); } });
+    row(f, t('mPivotNew'), { click: () => { ctx.pivotPick(g); close(); } });
+    row(f, t('mPivotCentre'), { off: !g.free?.own, click: () => { ctx.pivotCentre(g); close(); } });
+    f.append(el('div', 'rm-head', t(g.free?.own ? 'pivOwn' : 'pivCentre')));
+  } else row(f, t('mPivotNew'), { click: () => { ctx.pivot(g); close(); } });
 }
 function flyOpacity(f) {
   const ms = targetMeshes();
