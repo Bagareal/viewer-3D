@@ -201,7 +201,12 @@ cv.addEventListener('pointermove', e => {
 });
 cv.addEventListener('pointerup', e => {
   drag = null;
-  if (sceneActive()) { if (down && down.b === 0 && !down.giz && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 && !meshAt(e.clientX, e.clientY)) clearHandles(); down = null; return; }
+  if (sceneActive()) { // Photo: the product is moved by scene.js; a plain click still picks the pivot, or ends what was being done in the empty
+    const tap = down && down.b === 0 && !down.giz && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
+    if (tap && picking === 'pivot') { const h = surfaceHit(e.clientX, e.clientY); if (h) usePivot(h); else clearHandles(); }
+    else if (tap && !(e.ctrlKey || e.metaKey) && !meshAt(e.clientX, e.clientY)) clearHandles();
+    down = null; return;
+  }
   const click = down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
   if (rect) { // choosing the parts of a group: rectangle (or a plain click)
     const r = rect; rect = null; $('selRect').hidden = true; down = null;
@@ -234,7 +239,7 @@ function drawRect(x0, y0, x1, y1) {
 let editing = null; // the group whose moves are shown
 let handles = false, hmode = 'translate'; // the 3D handle (arrows or rings) of a free move: shown on request, gone on a click in the empty
 const rotateBack = () => { ctr.enableRotate = axis === 'free' && !(gsel.on && gsel.tool === 'rect'); $('stage').classList.toggle('selecting', gsel.on); };
-function editGroup(g, on) { editing = g; handles = on ?? (!!g && g.kind === 'free' && panel === 'model'); if (!handles) hmode = 'translate'; drawGroups(); }
+function editGroup(g, on) { editing = g; handles = on ?? (!!g && g.kind === 'free'); // the handle of a free move shows the same way in every tab if (!handles) hmode = 'translate'; drawGroups(); }
 // A click in the empty (or Esc) takes the handle, the pivot cross and the like off the view; the group keeps its pivot.
 // Like in Fusion: a click in the empty ends what was being done; nothing stays active behind it.
 function clearHandles() {

@@ -5,7 +5,7 @@
 // the masks. In the video each keyframe can have its own amount, and the parts move with the camera.
 // Groups and moves are kept per file name, in this browser.
 // Everything is computed in the model's own axes, so it holds whatever the orientation of the product.
-import { THREE, renderer, scene, cam, ctr, floor, invalidate, afterDraw } from './viewer.js';
+import { THREE, renderer, scene, cam, ctr, floor, invalidate, afterDraw, lock } from './viewer.js';
 import { model, units, unitOf, meshList, tint, applyMaterials, refreshChecks, applyExplode } from './model.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 
@@ -442,7 +442,7 @@ function ensureTc() {
   tc = new TransformControls(cam, renderer.domElement); tc.setSize(.85); tc.setSpace('world');
   gizmoScene.add(tc.getHelper());
   tc.addEventListener('change', invalidate);
-  tc.addEventListener('dragging-changed', e => { ctr.enabled = !e.value; if (!e.value) { save(); notify(); onGizmoEnd.forEach(f => f(gizmoFor)); } });
+  tc.addEventListener('dragging-changed', e => { ctr.enabled = !e.value && !lock.on; if (!e.value) { save(); notify(); onGizmoEnd.forEach(f => f(gizmoFor)); } });
   tc.addEventListener('objectChange', fromProxy);
 }
 // Drawn over the view only: never in the exported images.

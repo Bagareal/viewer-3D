@@ -193,7 +193,7 @@ addEventListener('keyup', e => { if (e.code === 'Space') { space = false; stage.
 const cv = renderer.domElement;
 let drag = null;
 cv.addEventListener('pointerdown', e => {
-  if (!active || gizmoBusy()) return; // the 3D handle of a free move takes the drag
+  if (!active || gizmoBusy() || stage.classList.contains('picking')) return; // the 3D handle of a free move takes the drag; a click picking a point (pivot) moves nothing
   if (e.button === 1 || (e.button === 0 && space)) { e.preventDefault(); drag = { pan: true, x: e.clientX, y: e.clientY }; }
   else if (!cam3) return;
   else if (e.button === 0) drag = { move: true, at: frac(e), u: S.u, v: S.v };
