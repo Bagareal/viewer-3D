@@ -150,6 +150,12 @@ function flyMove(f) {
   KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { ctx.prepKind(g, k); setKind(g, k); ctx.handles(g, k === 'free' ? 'translate' : null); ctx.reapply(); ctx.refresh(); render(); } })); // the ring is drawn again: Pivot is on for a free move
   const here = ctx.frameHere();
   slider(f, here ? t('mAmountHere') : t('mAmount'), ctx.amountOf(g), a => ctx.setAmountOf(g, a), g.kind === 'none' || g.kind === 'free');
+  if (g.kind === 'free') { // the 3D handle of a free move: arrows or rings around the pivot it already has, or a new pivot
+    f.append(el('div', 'rm-sep'));
+    row(f, t('mHandMove'), { click: () => { ctx.handles(g, 'translate'); close(); } });
+    row(f, t('mHandRot'), { click: () => { ctx.handles(g, 'rotate'); close(); } });
+    row(f, t('mPivotSet'), { click: () => { ctx.pivotPick(g); close(); } });
+  }
   f.append(el('div', 'rm-sep'));
   row(f, t('mBack'), { off: g.kind === 'none', click: () => { ctx.restGroup(g); close(); ctx.refresh(); } });
   if (ctx.panel() === 'video') row(f, t('mBackMove'), { click: () => { ctx.restMove(); close(); ctx.refresh(); } });

@@ -23,6 +23,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13px/
 #stage #gizmo{position:absolute;top:8px;right:8px;width:150px;height:150px;z-index:1;touch-action:none}
 #zoom{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:3;display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:8px;background:rgba(29,31,34,.82);border:1px solid #3a3e44}
 #zoom[hidden]{display:none}
+#hist{position:absolute;left:10px;top:8px;z-index:3;display:inline-flex;gap:2px;padding:3px;border-radius:8px;background:rgba(29,31,34,.82);border:1px solid #3a3e44}
+#hist[hidden]{display:none}
+#hist button{min-width:30px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:#e6e8ea;font:600 17px/1 inherit;cursor:pointer}
+#hist button:hover:not(:disabled){background:#3a3e44;color:var(--accent)}
+#hist button:disabled{opacity:.35;cursor:default}
 #zoom button{min-width:30px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:#e6e8ea;font:600 15px/1 inherit;cursor:pointer}
 #zoom button:hover{background:#3a3e44;color:var(--accent)}
 #zoom #zVal{min-width:56px;font-size:12px;font-variant-numeric:tabular-nums}

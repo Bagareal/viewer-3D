@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
-import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, rowGroupHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, removeFromGroup, addMeshesToGroup, forgottenFor, markParts, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts } from './poses.js';
+import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, rowGroupHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect, selectedMeshes, selectedCount, isSelected, getModelState, setModelState, explodeMode } from './model.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, removeFromGroup, addMeshesToGroup, forgottenFor, markParts, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts, getGroupState, setGroupState } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -10,7 +10,8 @@ import { VIDEO_SIZES, recordMove, videoSupported } from './video.js';
 import { zip } from './zip.js';
 import { serverInfo, convertOnServer, explain, savedPass, savePass } from './remote.js';
 import { initMenu, menuOpen } from './menu.js';
-import { IMAGES, sceneActive, setSceneMode, loadPhoto, applySceneJson, bindScene, drawControls } from './scene.js';
+import { IMAGES, sceneActive, setSceneMode, loadPhoto, applySceneJson, bindScene, drawControls, getSceneState, setSceneState } from './scene.js';
+import { initHistory, resetHistory, undo, redo, canUndo, canRedo } from './history.js';
 
 const $ = id => document.getElementById(id), side = $('side');
 let fileName = '', expanded = false, longSide = 3000, axis = 'free', videoSide = 1920;
@@ -40,7 +41,7 @@ function overlay(id, text) {
   ['drop', 'busy', 'fail'].forEach(k => $(k).hidden = k !== (id || (model ? '' : 'drop')));
   if (id === 'busy') $('busyText').textContent = text;
   if (id === 'fail') { $('failText').textContent = text; $('failClose').hidden = !model; }
-  $('nav').hidden = $('zoom').hidden = !model || !!id; drawZoom();
+  $('nav').hidden = $('zoom').hidden = $('hist').hidden = !model || !!id; drawZoom();
 }
 $('failClose').onclick = () => overlay();
 function confirmBig(file) {
@@ -95,7 +96,7 @@ async function openFile(file) {
     const { obj, tree, groups } = await loadFile(file, s => overlay('busy', s));
     setModel(obj, tree, groups, file.name);
     fileName = file.name; side.classList.remove('nomodel'); expanded = false; editing = null;
-    labels(); overlay();
+    labels(); overlay(); resetHistory();
     if (panel === 'file') showPanel('model'); // next step once the file is open
   } catch (err) {
     const m = String(err.message || err), oom = /memory|allocation|abort/i.test(m) || (isCad(ext) && file.size > STEP_LIMIT);
@@ -214,11 +215,12 @@ cv.addEventListener('pointerup', e => {
     if (picking === 'pivot') { const h = surfaceHit(e.clientX, e.clientY); if (h) usePivot(h); else clearHandles(); down = null; return; }
     const p = pointAt(e.clientX, e.clientY); if (p) usePoint(p); else clearHandles(); down = null; return;
   }
-  if (click && pick(e.clientX, e.clientY)) {
+  const more = e.ctrlKey || e.metaKey; // Ctrl (Cmd) + click: add the part to the choice, or take it out
+  if (click && pick(e.clientX, e.clientY, more)) {
     if (panel === 'help') showPanel('model');
-    editGroup(groupOf(picked) || null); // a part of a group: that group; any other part: nothing stays chosen before
+    editGroup(selectedCount() === 1 ? groupOf(picked) || null : null); // a part of a group: that group; any other part: nothing stays chosen before
     drawMove();
-  } else if (click && !meshAt(e.clientX, e.clientY)) clearHandles();
+  } else if (click && !more && !meshAt(e.clientX, e.clientY)) clearHandles();
   down = null;
 });
 cv.addEventListener('pointercancel', () => { drag = down = rect = null; $('selRect').hidden = true; });
@@ -696,7 +698,7 @@ function labels() {
 let helpTab = 'base';
 function buildHelp() {
   const h = $('help'); h.innerHTML = t('help');
-  const part = d => { const n = (d.querySelector('h3')?.textContent.match(/^(\d+)/) || [])[1]; return !n || n === '1' || n === '2' ? 'base' : n === '10' ? 'menu' : ['4', '5', '6'].includes(n) ? 'model' : 'create'; };
+  const part = d => { const n = (d.querySelector('h3')?.textContent.match(/^(\d+)/) || [])[1]; return !n || n === '1' || n === '2' ? 'base' : n === '10' ? 'menu' : n === '11' ? 'keys' : ['4', '5', '6'].includes(n) ? 'model' : 'create'; };
   const secs = [...h.children]; h.innerHTML = '';
   const tabs = document.createElement('div'); tabs.className = 'seg'; h.append(tabs);
   const wrap = document.createElement('div'); wrap.className = 'helplist'; h.append(wrap);
@@ -709,7 +711,7 @@ function buildHelp() {
     helpTab = k; [...tabs.children].forEach(b => b.classList.toggle('on', b.dataset.k === k));
     let first = true; wrap.querySelectorAll('details').forEach(d => { d.hidden = d.dataset.part !== k; d.open = false; if (!d.hidden && first) { d.open = true; first = false; } });
   };
-  [['base', 'hBase'], ['model', 'hModel'], ['create', 'hCreate'], ['menu', 'hMenu']].forEach(([k, key]) => {
+  [['base', 'hBase'], ['model', 'hModel'], ['create', 'hCreate'], ['menu', 'hMenu'], ['keys', 'hKeys']].forEach(([k, key]) => {
     const b = document.createElement('button'); b.textContent = t(key); b.dataset.k = k; b.onclick = () => show(k); tabs.append(b);
   });
   show(helpTab);
@@ -727,17 +729,18 @@ initMenu({
   canUse: () => !!model && !gsel.on && !picking && panel !== 'file',
   panel: () => panel,
   frameHere: () => panel === 'video' && sel >= 0 && moving().length > 0,
-  newGroup: mesh => { if (!model) return; if (panel === 'help') showPanel('model'); editing = null; stopPicking(); startSelect(null); if (mesh) toggleMesh(mesh); rotateBack(); drawGroups(); $('grpName').focus(); },
+  newGroup: mesh => { if (!model) return; if (panel === 'help') showPanel('model'); editing = null; stopPicking(); startSelect(null); if (mesh) { if (selectedCount() > 1 && isSelected(mesh)) toggleMeshes(selectedMeshes()); else toggleMesh(mesh); } rotateBack(); drawGroups(); $('grpName').focus(); },
   // Pivot works on any group: a still one becomes a free move at once; a door, flap or drawer asks first.
+  // A free move keeps its pivot: the rings come back around it at once (Movement > Change the pivot to choose another point).
   pivot: g => {
     if (!g) return;
-    if (g.kind !== 'free') {
-      if (g.kind !== 'none' && !confirm(t('mPivotAsk').replace('{k}', t('k_' + g.kind)))) return;
-      if (panel === 'video' && g.kind === 'none') zeroKeys(g, move.keys.length);
-      setKind(g, 'free');
-    }
+    if (g.kind === 'free') { hmode = 'rotate'; editGroup(g, true); return; }
+    if (g.kind !== 'none' && !confirm(t('mPivotAsk').replace('{k}', t('k_' + g.kind)))) return;
+    if (panel === 'video' && g.kind === 'none') zeroKeys(g, move.keys.length);
+    setKind(g, 'free');
     editGroup(g, false); startPicking('pivot');
   },
+  pivotPick: g => { if (g && g.kind === 'free') { editGroup(g, false); startPicking('pivot'); } },
   handles: (g, mode) => { if (!g) return; if (mode) hmode = mode; editGroup(g, !!mode); }, // the arrows of a free move, from the menu
   newFrame: () => $('keyAdd').click(),
   // In the Video a group that starts to move begins at rest in every frame; the frame you work on is then set by hand.
@@ -753,3 +756,31 @@ initMenu({
   reapply: () => { if (panel === 'video' && sel >= 0) partsAt(sel, move.keys.length - 1); }, // the video shows the amounts of its keyframe
   refresh: () => { drawGroups(); if (panel === 'video') queueThumbs(); invalidate(); }
 });
+
+// ---------- undo / redo (history.js): the state is everything the person changes except the camera
+const moveState = () => move.custom ? { c: 1, name: move.name, from: move.from, keys: move.keys } : { id: move.id };
+function docRead() {
+  if (!model) return '';
+  return JSON.stringify({ m: getModelState(), g: getGroupState(), v: views, mv: mine, mo: moveState(), sc: getSceneState() });
+}
+function docWrite(str) {
+  const d = str ? JSON.parse(str) : null; if (!d || !model) return;
+  stopMove(); stopPicking(); editing = null; handles = false; deselect();
+  if (gsel.on) { endSelect(); rotateBack(); }
+  setModelState(d.m);
+  setGroupState(d.g);
+  views = d.v; mine = d.mv;
+  if (d.mo.c) { move = { custom: true, name: d.mo.name, from: d.mo.from, keys: d.mo.keys }; mark($('moves'), null); }
+  else { move = MOVES.find(m => m.id === d.mo.id) || MOVES[0]; markValue('moves', MOVES.indexOf(move)); }
+  $('mvName').value = move.custom ? move.name : '';
+  useMove(mkey(move)); // the parts' amounts of this camera move
+  if (sel > lastKey()) sel = lastKey();
+  setSceneState(d.sc);
+  markValue('expModes', explodeMode());
+  storeViews(); storeMine();
+  applyExplode(); drawMove(); backToFrame(); invalidate();
+}
+function drawHist() { $('undoBtn').disabled = !canUndo(); $('redoBtn').disabled = !canRedo(); }
+$('undoBtn').onclick = () => { undo(); };
+$('redoBtn').onclick = () => { redo(); };
+initHistory({ read: docRead, write: docWrite, redraw: drawHist });

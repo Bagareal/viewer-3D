@@ -131,7 +131,7 @@ function buildParts(root) {
     line.onmouseenter = () => highlight(allMeshes(node), true);
     line.onmouseleave = () => highlight(allMeshes(node), false);
     ex.onclick = () => { const ms = allMeshes(node), on = !ms.every(m => expSet.has(m)); ms.forEach(m => on ? expSet.add(m) : expSet.delete(m)); refreshEx(); applyExplode(); };
-    nm.onclick = () => { if (!listHook.fn?.(allMeshes(node))) selectRow(row); };
+    nm.onclick = e => { if (!listHook.fn?.(allMeshes(node))) selectRow(row, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'add' : null); };
     const row = { node, el, line, cb, ex, so, op, name: name.toLowerCase() }; rows.push(row);
     node.meshes.forEach(m => meshRow.set(m, row));
     return el;
@@ -143,7 +143,7 @@ function buildParts(root) {
   units = []; unitMap.clear();
   rows.forEach(r => { if (r.node.meshes.length) { const u = [...r.node.meshes]; units.push(u); u.forEach(m => unitMap.set(m, u)); } });
   meshList.forEach(m => { if (!unitMap.has(m)) { const u = [m]; units.push(u); unitMap.set(m, u); } });
-  selRow = null; drawOpacity();
+  selRows.clear(); anchor = null; drawOpacity();
 }
 
 // While a group of moving parts is being chosen, a click on a name adds / removes it instead (poses.js).
@@ -151,40 +151,50 @@ export const listHook = { fn: null };
 // The ⊕ button of a name in the list: put the part in a group (main.js shows the choice).
 export const rowGroupHook = { fn: null };
 
-// ---------- opacity of a part: the part chosen in the list (click its name) or on the model
-let selRow = null;
+// ---------- opacity of a part: the part(s) chosen in the list (click a name) or on the model (click, Ctrl + click to add)
+// Ctrl (or Cmd) + click adds a part to the choice or takes it out; Shift + click on a name chooses the range from the last one.
+const selRows = new Set(); let anchor = null;
 const opOf = ms => ms.length ? Math.min(...ms.map(m => m.userData.op ?? 1)) : 1;
-function selectRow(row) {
-  selRow = row;
-  document.querySelectorAll('#parts .line.picked').forEach(l => l.classList.toggle('picked', l === row.line));
-  row.line.classList.add('picked'); drawOpacity();
+const selMeshes = () => [...new Set([...selRows].flatMap(r => allMeshes(r.node)))];
+const markPicked = () => rows.forEach(r => r.line.classList.toggle('picked', selRows.has(r)));
+function selectRow(row, how) {
+  if (how === 'range' && anchor && anchor !== row) {
+    const list = rows.filter(r => r.node.meshes.length && (r.el.offsetParent !== null || r === row || r === anchor)), i = list.indexOf(anchor), j = list.indexOf(row);
+    if (i >= 0 && j >= 0) { selRows.clear(); list.slice(Math.min(i, j), Math.max(i, j) + 1).forEach(r => selRows.add(r)); }
+  } else if (how === 'add') { if (!selRows.delete(row)) selRows.add(row); anchor = row; }
+  else { selRows.clear(); selRows.add(row); anchor = row; }
+  markPicked(); drawOpacity();
 }
 // Nothing chosen any more (a click in the empty): the list loses its mark and the opacity / light controls go idle.
 export function deselect() {
-  selRow = null; document.querySelectorAll('#parts .line.picked').forEach(l => l.classList.remove('picked')); drawOpacity();
+  selRows.clear(); anchor = null; markPicked(); drawOpacity();
 }
+// The parts chosen now (several with Ctrl + click), and whether a mesh is one of them.
+export const selectedMeshes = selMeshes;
+export const selectedCount = () => selRows.size;
+export const isSelected = m => { const r = meshRow.get(m); return !!r && selRows.has(r); };
 function drawOpacity() {
   rows.forEach(r => { const v = opOf(allMeshes(r.node)); r.op.hidden = v >= 1; r.op.textContent = Math.round(v * 100) + '%'; });
-  const v = selRow ? opOf(allMeshes(selRow.node)) : 1;
-  $('opField').classList.toggle('off', !selRow);
+  const ms = selMeshes(), v = ms.length ? opOf(ms) : 1, one = selRows.size === 1 ? [...selRows][0] : null;
+  $('opField').classList.toggle('off', !selRows.size);
   $('op').value = Math.round(v * 100); $('opVal').textContent = Math.round(v * 100) + '%';
-  $('opName').textContent = selRow ? selRow.node.name || selRow.node.meshes[0]?.name || '—' : t('opNone');
+  $('opName').textContent = one ? one.node.name || one.node.meshes[0]?.name || '—' : selRows.size ? t('opMany').replace('{n}', selRows.size) : t('opNone');
   $('opReset').hidden = !rows.some(r => !r.op.hidden);
   drawDark();
 }
 // ---------- interior light of a part (same part as the opacity): userData.dark, 0 = light on, 1 = fully dark inside; read by viewer.js
 const darkOfMs = ms => ms.length ? Math.max(...ms.map(m => m.userData.dark ?? 0)) : 0;
 function drawDark() {
-  const v = selRow ? darkOfMs(allMeshes(selRow.node)) : 0;
-  $('darkField').classList.toggle('off', !selRow);
+  const v = selRows.size ? darkOfMs(selMeshes()) : 0;
+  $('darkField').classList.toggle('off', !selRows.size);
   $('dark').value = Math.round(v * 100); $('darkVal').textContent = v > 0 ? Math.round(v * 100) + '%' : t('lightOn');
   $('lightOn').classList.toggle('on', v <= 0); $('lightOff').classList.toggle('on', v > 0);
   $('darkReset').hidden = !model || ![...allMeshesOf(model)].some(m => (m.userData.dark ?? 0) > 0);
 }
 const allMeshesOf = function* (obj) { const l = []; obj.traverse(o => { if (o.isMesh) l.push(o); }); yield* l; };
 export function setPartDark(v) {
-  if (!selRow) return;
-  allMeshes(selRow.node).forEach(m => { if (v > 0) m.userData.dark = v; else delete m.userData.dark; });
+  if (!selRows.size) return;
+  selMeshes().forEach(m => { if (v > 0) m.userData.dark = v; else delete m.userData.dark; });
   invalidate(); drawDark();
 }
 export function resetDark() {
@@ -193,8 +203,8 @@ export function resetDark() {
   invalidate(); drawDark();
 }
 export function setPartOpacity(v) {
-  if (!selRow) return;
-  allMeshes(selRow.node).forEach(m => { m.userData.op = v; });
+  if (!selRows.size) return;
+  selMeshes().forEach(m => { m.userData.op = v; });
   applyMaterials(); drawOpacity();
 }
 // The same on any list of meshes (a group, or the part under the right-click menu).
@@ -319,6 +329,37 @@ function explode(f) {
 }
 export function setExplodeMode(m) { expMode = m; $('parts').classList.toggle('sel', m === 'sel'); applyExplode(); }
 
+// ---------- undo: what the person changes on the model, as plain data (and put back)
+// Hidden parts, opacity and interior light per part, how the product stands, the exploded view and its chosen parts.
+// The camera is not part of it. After setModelState the caller redraws with applyExplode.
+export function getModelState() {
+  if (!model || !homeQ) return null;
+  const hid = [], op = {}, dark = {}, set = [];
+  meshList.forEach((m, i) => {
+    if (!m.visible) hid.push(i);
+    if (m.userData.op != null) op[i] = m.userData.op;
+    if (m.userData.dark != null) dark[i] = m.userData.dark;
+    if (expSet.has(m)) set.push(i);
+  });
+  let ok = null; if (orientKey) try { ok = localStorage.getItem(OKEY + orientKey); } catch (e) {}
+  return { hid, op, dark, set, q: model.quaternion.toArray(), p: model.position.toArray(), hq: homeQ.toArray(), hp: homeP.toArray(), ok, ex: +$('exp').value, mode: expMode };
+}
+export function setModelState(s) {
+  if (!model || !s || !homeQ) return;
+  const hid = new Set(s.hid);
+  meshList.forEach((m, i) => {
+    m.visible = !hid.has(i);
+    if (s.op[i] != null) m.userData.op = s.op[i]; else delete m.userData.op;
+    if (s.dark[i] != null) m.userData.dark = s.dark[i]; else delete m.userData.dark;
+  });
+  model.quaternion.fromArray(s.q); model.position.fromArray(s.p); homeQ.fromArray(s.hq); homeP.fromArray(s.hp);
+  if (orientKey) try { if (s.ok == null) localStorage.removeItem(OKEY + orientKey); else localStorage.setItem(OKEY + orientKey, s.ok); } catch (e) {}
+  $('exp').value = s.ex; expMode = s.mode; $('parts').classList.toggle('sel', expMode === 'sel');
+  expSet.clear(); s.set.forEach(i => { if (meshList[i]) expSet.add(meshList[i]); });
+  refreshChecks(); refreshEx(); applyMaterials(); drawOpacity(); invalidate();
+}
+export const explodeMode = () => expMode;
+
 // ---------- orientation
 // How the product was straightened is remembered per file name, in this browser only,
 // so the same file opens upright next time.
@@ -394,11 +435,11 @@ export const pointAt = (clientX, clientY) => model ? hitAt(clientX, clientY)?.po
 export const surfaceHit = (clientX, clientY) => model ? hitAt(clientX, clientY) || null : null;
 // The mesh under the mouse, or null.
 export const meshAt = (clientX, clientY) => model ? hitAt(clientX, clientY)?.object || null : null;
-export function pick(clientX, clientY) {
+export function pick(clientX, clientY, additive) {
   if (!model) return false;
   const hit = hitAt(clientX, clientY), row = hit && meshRow.get(hit.object);
   if (!row) return false;
-  picked = hit.object; selectRow(row);
+  picked = hit.object; selectRow(row, additive ? 'add' : null);
   for (let p = row.el.parentElement; p && p.id !== 'parts'; p = p.parentElement) { p.classList.remove('closed'); p.hidden = false; }
   row.el.hidden = false; row.line.scrollIntoView({ block: 'nearest' });
   const ms = [...lit]; highlight(ms, false); clearTimeout(flash);

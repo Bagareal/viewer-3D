@@ -64,8 +64,16 @@ export function dists(move) {
 }
 // Same, as [x, y, z] in the box, for the interface (sliders).
 export function aimsInBox(move) { refresh(); return aims(move).map(toBox); }
-// Catmull-Rom: smooth curve through p1 (f = 0) and p2 (f = 1), shaped by the keyframes before and after.
-const cr = (p0, p1, p2, p3, f) => .5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f * f * f);
+// Smooth curve through the keyframes (cubic Hermite). The speed at a middle keyframe is the average of the two
+// neighbouring speeds, like a Catmull-Rom curve, except when the value stops there or turns back (two identical
+// keyframes in a row, or a peak): then the speed is zero, so a held keyframe stays still and nothing swings past it.
+const tangents = P => P.map((p, i) => p.map((v, j) => {
+  const n = P.length - 1;
+  if (i === 0) return P[1][j] - v;
+  if (i === n) return v - P[n - 1][j];
+  const a = v - P[i - 1][j], b = P[i + 1][j] - v;
+  return a * b <= 0 ? 0 : (a + b) / 2;
+}));
 // Keyframes joined by a smooth curve at s (0 = first keyframe, keys.length - 1 = last). It passes exactly
 // through every keyframe, without the sudden change of direction and speed at the middle ones that a
 // straight line between keyframes gives. With two keyframes it is the same straight path as before.
@@ -73,10 +81,9 @@ function at(move, s) {
   const A = aims(move), D = dists(move), P = move.keys.map((k, i) => { const c = K(k), t = A[i]; return [c.az, c.el, D[i], c.tx, t.x, t.y, t.z]; });
   const n = P.length - 1;
   if (n < 1) { const v = P[0]; return { az: v[0], el: v[1], d: v[2], tx: v[3], target: new THREE.Vector3(v[4], v[5], v[6]) }; } // one keyframe so far
-  const i = Math.min(Math.floor(s), n - 1), f = s - i;
-  const mirror = (a, b) => a.map((v, j) => 2 * v - b[j]); // imaginary keyframe beyond each end
-  const p0 = P[i - 1] || mirror(P[i], P[i + 1]), p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || mirror(P[i + 1], P[i]);
-  const v = p1.map((_, j) => cr(p0[j], p1[j], p2[j], p3[j], f));
+  const i = Math.min(Math.floor(s), n - 1), f = s - i, M = tangents(P);
+  const f2 = f * f, f3 = f2 * f, h00 = 2 * f3 - 3 * f2 + 1, h10 = f3 - 2 * f2 + f, h01 = -2 * f3 + 3 * f2, h11 = f3 - f2;
+  const v = P[i].map((_, j) => h00 * P[i][j] + h10 * M[i][j] + h01 * P[i + 1][j] + h11 * M[i + 1][j]);
   return { az: v[0], el: v[1], d: v[2], tx: v[3], target: new THREE.Vector3(v[4], v[5], v[6]) };
 }
 // Camera direction and aimed point after the sideways shift.

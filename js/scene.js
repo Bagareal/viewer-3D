@@ -23,6 +23,14 @@ const DEF = [[.4, .6], [.76, .66], [.7, .88], [.18, .76]];
 const S = { corners: DEF.map(c => [...c]), auto: true, mm: 28, u: null, v: null, rot: null, size: 1, grid: true };
 let active = false, wanted = false, saved = null, cam3 = null, hooks = { base: () => 'view', file: () => '', download: () => {} };
 export const sceneActive = () => active;
+// For the undo: the photo scene (square, focal length, product position) as text, and put back.
+export const getSceneState = () => JSON.stringify(S);
+export function setSceneState(str) {
+  let d = null; try { d = JSON.parse(str); } catch (e) {}
+  if (!d || !Array.isArray(d.corners) || d.corners.length !== 4) return;
+  Object.assign(S, d); S.corners = d.corners.map(c => [...c]);
+  $('scShowGrid').checked = S.grid; update(); drawControls();
+}
 export function bindScene(h) { hooks = h; }
 
 // ---------- elements on the stage

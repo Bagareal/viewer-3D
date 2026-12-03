@@ -512,23 +512,27 @@ export function resetPivot(g) {
 export function resetFree(g) { if (!g.free) return; g.free.ang = 0; g.free.ax = [0, 1, 0]; g.free.off = [0, 0, 0]; g.m = null; rebuild(); }
 
 // ---------- kept per file name, in this browser
-function save() {
-  if (!fileKey) return;
+// The groups as plain data (kept per file name, and read by the undo).
+function groupsData() {
   const idx = new Map(meshList.map((m, i) => [m, i]));
-  const data = groups.map(g => ({
+  return groups.map(g => ({
     name: g.name, meshes: g.meshes.map(m => idx.get(m)).filter(i => i != null), kind: g.kind, ax: g.ax, side: g.side, out: g.out,
     angle: g.angle, dist: g.dist, dir: g.dir, free: g.free, amount: g.amount, mk: g.mk, hidden: g.hidden
   }));
+}
+function save() {
+  if (!fileKey) return;
+  const data = groupsData();
   try { if (data.length) localStorage.setItem(GKEY + fileKey, JSON.stringify({ v: 1, groups: data })); else localStorage.removeItem(GKEY + fileKey); } catch (e) {}
 }
 const num = (v, d) => Number.isFinite(v) ? v : d;
 const vec3 = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
-// A new model: its groups, if this file name was opened before (called by model.js before the exploded view).
-export function loadGroups(name) {
+// The groups come back from plain data (a new model, or the undo): the same parts, moves and amounts.
+// The caller then redraws the parts (applyExplode), which puts every group at its amount.
+function buildGroups(list) {
   if (sel.on) { sel.on = false; sel.editing = null; sel.units.clear(); sel.maybe.clear(); }
-  showGizmo(null); groups.length = 0; rest.clear(); fileKey = name;
-  let d = null; try { d = name && JSON.parse(localStorage.getItem(GKEY + name)); } catch (e) {}
-  (d && Array.isArray(d.groups) ? d.groups : []).forEach(s => {
+  showGizmo(null); groups.length = 0; rest.clear();
+  (Array.isArray(list) ? list : []).forEach(s => {
     const meshes = (Array.isArray(s.meshes) ? s.meshes : []).map(i => meshList[i]).filter(Boolean);
     if (!meshes.length || typeof s.name !== 'string') return;
     claim(meshes);
@@ -550,3 +554,13 @@ export function loadGroups(name) {
   if (groups.length) refreshChecks();
   notify();
 }
+// A new model: its groups, if this file name was opened before (called by model.js before the exploded view).
+export function loadGroups(name) {
+  fileKey = name;
+  let d = null; try { d = name && JSON.parse(localStorage.getItem(GKEY + name)); } catch (e) {}
+  buildGroups(d && d.groups);
+}
+// For the undo: the groups now, and the groups put back (the caller redraws the parts afterwards).
+export const getGroupState = () => groupsData();
+export function setGroupState(list) { buildGroups(JSON.parse(JSON.stringify(list))); save(); }
+
