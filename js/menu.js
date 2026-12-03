@@ -8,7 +8,12 @@ import { groups, groupOf, setKind, setHidden, addToGroup, addMeshesToGroup, remo
 import { t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
-const R = 132; // radius of the ring, in px
+const R = 132; // outer radius of the ring of wedges, in px
+const RI = 56, LR = 94; // inner radius of the wedges, and the distance from the middle where each icon and name sit
+const wedge = i => { // path of one wedge (ten, from the top), in a box of 2R x 2R whose middle is the menu's middle
+  const a = (-90 + 36 * i) * Math.PI / 180, d = Math.PI / 10 - 0.035, pt = (r, t) => [R + r * Math.cos(t), R + r * Math.sin(t)].map(v => v.toFixed(1)).join(' ');
+  return `M${pt(R, a - d)}A${R} ${R} 0 0 1 ${pt(R, a + d)}L${pt(RI, a + d)}A${RI} ${RI} 0 0 0 ${pt(RI, a - d)}Z`;
+};
 const SVG = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -72,11 +77,11 @@ function items() {
   const g = S.scope === 'group' ? S.g : null, any = targetMeshes().length > 0, video = ctx.panel() === 'video';
   return [
     { id: 'new', ic: 'plus', lb: t('mNew'), on: true, act: () => ctx.newGroup(S.mesh) },
-    { id: 'groups', ic: 'groups', lb: t('mGroups') + ' ›', on: groups.length > 0, fly: flyGroups },
-    { id: 'move', ic: 'move', lb: t('mMove') + ' ›', on: !!g, fly: flyMove, why: 'mNeedGroup' },
-    { id: 'pivot', ic: 'pivot', lb: t('mPivot') + ' ›', on: !!g, fly: flyPivot, act: () => ctx.pivot(g), why: 'mNeedGroup' }, // a click: the rings; hover: the pivot's own menu
-    { id: 'op', ic: 'op', lb: t('mOpacity') + ' ›', on: any, fly: flyOpacity },
-    { id: 'light', ic: 'light', lb: t('mLight') + ' ›', on: any, fly: flyLight },
+    { id: 'groups', ic: 'groups', lb: t('mGroups'), on: groups.length > 0, fly: flyGroups },
+    { id: 'move', ic: 'move', lb: t('mMove'), on: !!g, fly: flyMove, why: 'mNeedGroup' },
+    { id: 'pivot', ic: 'pivot', lb: t('mPivot'), on: !!g, fly: flyPivot, act: () => ctx.pivot(g), why: 'mNeedGroup' }, // a click: the rings; hover: the pivot's own menu
+    { id: 'op', ic: 'op', lb: t('mOpacity'), on: any, fly: flyOpacity },
+    { id: 'light', ic: 'light', lb: t('mLight'), on: any, fly: flyLight },
     { id: 'solo', ic: 'solo', lb: t('mSolo'), on: any, act: () => isolate(targetMeshes()) },
     { id: 'hide', ic: 'hide', lb: t('mHide'), on: any, act: () => g ? setHidden(g, true) : setVisible(targetMeshes(), false) },
     video ? { id: 'frame', ic: 'frame', lb: t('mFrame'), on: true, act: () => ctx.newFrame() }
@@ -104,11 +109,10 @@ function render(anim) {
   const list = items(), pos = [];
   list.forEach((it, i) => {
     const a = (-90 + 36 * i) * Math.PI / 180, x = Math.round(R * Math.cos(a)), y = Math.round(R * Math.sin(a)); pos.push([x, y]);
-    const b = el('button', 'rm-it' + (it.on ? '' : ' rm-off')); b.innerHTML = SVG(ICON[it.ic]) + `<span>${it.lb}</span>`;
-    b.style.left = x - 32 + 'px'; b.style.top = y - 32 + 'px';
-    b.style.setProperty('--ux', (x / R).toFixed(3)); b.style.setProperty('--uy', (y / R).toFixed(3));
+    const b = el('button', 'rm-it' + (it.on ? '' : ' rm-off')), lx = Math.round(R + LR * Math.cos(a)), ly = Math.round(R + LR * Math.sin(a));
+    b.innerHTML = `<svg class="rm-sh" viewBox="0 0 ${2 * R} ${2 * R}">${!it.on && it.why ? `<title>${t(it.why)}</title>` : ''}<path d="${wedge(i)}"/></svg>` +
+      `<div class="rm-lb" style="left:${lx - 28}px;top:${ly - 22}px">${SVG(ICON[it.ic])}<span>${it.lb}</span></div>`;
     if (anim) { b.classList.add('rm-in'); b.style.animationDelay = i * 18 + 'ms'; }
-    if (!it.on) b.title = it.why ? t(it.why) : '';
     b.onmouseenter = () => {
       ctx.pivotDot?.(it.id === 'pivot' && it.on && S.scope === 'group' ? S.g : null); // the saved pivot shows while the pointer is on Pivot
       wrap.querySelectorAll('.rm-it.on').forEach(o => o.classList.remove('on'));
@@ -125,7 +129,8 @@ function render(anim) {
 
 // ---------- the options on the side
 let flyEl = null;
-function hideFly() { if (flyEl) { flyEl.remove(); flyEl = null; } }
+let stubEl = null;
+function hideFly() { if (flyEl) { flyEl.remove(); flyEl = null; } if (stubEl) { stubEl.remove(); stubEl = null; } }
 function showFly(it, [px, py]) {
   hideFly(); S.mode = 'go'; S.flyAt = [px, py];
   const f = el('div', 'rm-fly'); flyEl = f; box.append(f);
@@ -134,13 +139,17 @@ function showFly(it, [px, py]) {
 // The card sits just outside its button, on the line from the middle of the menu through the button: under
 // Interior light it is below, centred on it; at the top right it is up and to the right. Kept inside the view.
 function placeFly(f, [px, py]) {
-  const W = box.clientWidth, H = box.clientHeight, w = f.offsetWidth, h = f.offsetHeight, gap = 12;
-  const ux = px / R, uy = py / R, out = R + 32 + gap;
+  const W = box.clientWidth, H = box.clientHeight, w = f.offsetWidth, h = f.offsetHeight, gap = 14;
+  const ux = px / R, uy = py / R, out = R + 6 + gap;
   const ax = S.cx + ux * out, ay = S.cy + uy * out; // the point just beyond the button
   const sx = Math.max(-1, Math.min(1, ux / .5)), sy = Math.max(-1, Math.min(1, uy / .5)); // 0 = centred on the button, +-1 = beside it
   let left = ax + sx * w / 2 - w / 2, top = ay + sy * h / 2 - h / 2;
   f.style.left = Math.round(Math.max(6, Math.min(W - w - 6, left))) + 'px';
   f.style.top = Math.round(Math.max(6, Math.min(H - h - 6, top))) + 'px';
+  // a short line from the ring to the card, along the same radius
+  if (stubEl) stubEl.remove();
+  stubEl = el('div', 'rm-stub'); stubEl.style.left = S.cx + ux * (R + 6) + 'px'; stubEl.style.top = S.cy + uy * (R + 6) + 'px';
+  stubEl.style.width = gap + 1 + 'px'; stubEl.style.transform = `rotate(${Math.atan2(uy, ux)}rad)`; box.append(stubEl);
 }
 const redoFly = () => { if (flyEl) { const it = items().find(i => i.id === S.fly); if (it) { flyEl.innerHTML = ''; it.fly(flyEl); placeFly(flyEl, S.flyAt); } } };
 function row(f, text, o = {}) {

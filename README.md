@@ -97,7 +97,7 @@ Right click on the model (Model tab, Packshot, Photo and Video) opens a radial m
 - **Right click on several chosen parts** keeps the choice and acts on all of them (opacity, interior light, solo, hide, **Add these parts to… (n)**, remove from their groups). Pivot no longer asks for confirmation: it turns a door, flap or drawer into a free move at once (Ctrl + Z brings the old settings back).
 - **Video, free move**: with a frame selected, the 3D handle sets the pose of that group in that frame only; the other frames keep theirs (start, end or in between), and the preview and the video go smoothly from one pose to the next. Selected parts stay orange on the model until you click in the empty or take them out with Ctrl + click.
 - **Movement › Put the group back as it was** (every mode): the group goes back to its starting position, at rest in the Model tab and in every camera move (for a free move, the pose is undone). In Video, **All at rest in this move** only empties the current camera move.
-- While a side menu is open the rest of the ring fades; the item under the pointer moves out and grows.
+- The menu is a ring of ten wedges, each with an icon and a name; the one under the pointer fills with the accent colour, and while a side menu is open the rest of the ring fades. A short accent line joins the ring to the side card. The name on the wedge for the group's movement is **Move**.
 
 ## Product in a photo (Photo mode)
 Puts the grey product into a photo of a setting (a kitchen, a worktop, a table), with the photo's perspective, so that an AI can then generate the final image with the product exactly where you want it.

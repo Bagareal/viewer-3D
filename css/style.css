@@ -290,21 +290,27 @@ button.pick.on{background:var(--accent);color:var(--ink);border-color:var(--acce
 /* ---------- right-click menu: a ring around the pointer, options on the side */
 #rmenu{position:absolute;inset:0;z-index:7}
 .rm-wrap{position:absolute;width:0;height:0}
-.rm-ring{position:absolute;left:-132px;top:-132px;width:264px;height:264px;border-radius:50%;border:1.5px solid var(--accent);background:none;pointer-events:none}
+.rm-ring{position:absolute;left:-138px;top:-138px;width:276px;height:276px;border-radius:50%;border:1.5px solid var(--accent);background:none;pointer-events:none}
 .rm-hub{position:absolute;left:-40px;top:-40px;width:80px;height:80px;border-radius:50%;background:var(--bg);border:1px solid var(--line2);overflow:hidden;display:flex;flex-direction:column;font-size:11px;font-weight:600}
 .rm-hub button,.rm-hub span{flex:1;display:flex;align-items:center;justify-content:center;border:0;border-radius:0;padding:0;background:none;color:var(--mute);font-size:11px;font-weight:600}
 .rm-hub button.on{background:#4a3c1f;color:var(--text)}
 .rm-hub button+button{border-top:1px solid var(--line2)}
 .rm-hub span{color:var(--soft)}
-.rm-tag{position:absolute;left:-95px;top:-188px;width:190px;text-align:center;font-size:11px;color:var(--text);background:rgba(29,31,34,.88);border-radius:6px;padding:2px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rm-it{position:absolute;width:64px;height:64px;padding:0;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:var(--raise);border:1px solid var(--line2);color:var(--text);font-size:10.5px;line-height:1.1;text-align:center;box-shadow:0 4px 12px rgba(0,0,0,.4)}
-.rm-it svg{width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.rm-it span{display:block;max-width:58px}
-.rm-it:hover,.rm-it.on{background:var(--accent);color:var(--ink);border-color:var(--accent)}
-.rm-it:hover svg,.rm-it.on svg{stroke:var(--ink)}
-.rm-it.rm-off{opacity:.38;cursor:default}
-.rm-it.rm-off:hover{background:var(--raise);color:var(--text);border-color:var(--line2)}
-.rm-it.rm-off:hover svg{stroke:var(--accent)}
+.rm-tag{position:absolute;left:-95px;top:-178px;width:190px;text-align:center;font-size:11px;color:var(--text);background:rgba(29,31,34,.88);border-radius:6px;padding:2px 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rm-it{position:absolute;left:-132px;top:-132px;width:264px;height:264px;padding:0;border:0;border-radius:0;background:none;pointer-events:none;color:var(--text);z-index:1}
+.rm-sh{position:absolute;left:0;top:0;width:264px;height:264px;overflow:visible}
+.rm-sh path{fill:var(--panel);fill-opacity:.6;stroke:var(--line2);stroke-width:1;pointer-events:visibleFill;cursor:pointer;transition:fill .12s,fill-opacity .12s,stroke .12s}
+.rm-lb{position:absolute;width:56px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:10.5px;line-height:1.1;text-align:center;pointer-events:none}
+.rm-lb svg{width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.rm-lb span{display:block;max-width:56px}
+.rm-it:hover .rm-sh path,.rm-it.on .rm-sh path{fill:var(--accent);fill-opacity:1;stroke:var(--accent)}
+.rm-it:hover .rm-lb,.rm-it.on .rm-lb{color:var(--ink);font-weight:600}
+.rm-it:hover .rm-lb svg,.rm-it.on .rm-lb svg{stroke:var(--ink)}
+.rm-it.rm-off{opacity:.38}
+.rm-it.rm-off .rm-sh path{cursor:default}
+.rm-it.rm-off:hover .rm-sh path{fill:var(--panel);fill-opacity:.6;stroke:var(--line2)}
+.rm-it.rm-off:hover .rm-lb{color:var(--text);font-weight:400}
+.rm-it.rm-off:hover .rm-lb svg{stroke:var(--accent)}
 .rm-fly{position:absolute;min-width:200px;max-width:250px;padding:6px;border-radius:10px;background:var(--panel);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:2px}
 .rm-head{padding:2px 8px 4px;font-size:11px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rm-row{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;padding:5px 8px;border:0;border-radius:6px;background:none;color:var(--text);font-size:12.5px;text-align:left;white-space:nowrap}
@@ -331,16 +337,15 @@ button.pick.on{background:var(--accent);color:var(--ink);border-color:var(--acce
 .helplist details>*:not(summary){margin-left:4px;margin-right:4px}
 .helplist details>:last-child{margin-bottom:10px}
 
-/* menu: the items come out of the middle, the one under the pointer moves away and grows, the rest fades while a side menu is open */
-.rm-it{transition:transform .16s ease,opacity .18s ease,background .12s,box-shadow .16s;z-index:1}
-.rm-it:hover,.rm-it.on{transform:translate(calc(var(--ux,0) * 11px),calc(var(--uy,0) * 11px)) scale(1.2);z-index:3;box-shadow:0 8px 20px rgba(0,0,0,.55)}
-.rm-it.rm-off:hover{transform:none;box-shadow:0 4px 12px rgba(0,0,0,.4)}
-.rm-flying .rm-it:not(.on):not(:hover){opacity:.28}
-.rm-core{position:absolute;left:-98px;top:-98px;width:196px;height:196px;border-radius:50%}
+/* menu: a ring of ten wedges; the one under the pointer fills with the accent colour, the rest fades while a side menu is open */
+.rm-it{transition:opacity .18s ease}
+.rm-flying .rm-it:not(.on):not(:hover){opacity:.45}
+.rm-stub{position:absolute;height:1.5px;margin-top:-.75px;background:var(--accent);transform-origin:0 50%;pointer-events:none}
+.rm-core{position:absolute;left:-56px;top:-56px;width:112px;height:112px;border-radius:50%}
 #grpName.bad{border-color:#e06c5f}
 .hint.bad{color:#f0897d}
 .rm-it.rm-in{animation:rmIn .26s cubic-bezier(.2,.9,.3,1.2) backwards}
-@keyframes rmIn{from{transform:translate(calc(var(--ux,0) * -132px),calc(var(--uy,0) * -132px)) scale(.3);opacity:0}}
+@keyframes rmIn{from{transform:scale(.7);opacity:0}}
 @media (prefers-reduced-motion:reduce){.rm-it,.rm-it.rm-in{transition:none;animation:none}}
 
 #gpick{position:fixed;z-index:30;min-width:170px;max-width:240px;padding:6px;border-radius:10px;background:var(--panel);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:2px}
