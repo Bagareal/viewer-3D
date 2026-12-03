@@ -3,8 +3,8 @@
 // soon as the pointer is over them. It acts on the group of the part under the pointer or on the part
 // alone (the switch in the middle), in every mode (Model, Packshot, Photo, Video).
 import { ao, invalidate } from './viewer.js';
-import { model, meshAt, pick, unitOf, partName, opacityOf, setOpacityOf, darkOf, setDarkOf, setVisible, isolate, resetOpacity } from './model.js';
-import { groups, groupOf, setKind, setHidden, addToGroup, removeFromGroup, KINDS } from './poses.js';
+import { model, meshAt, pick, unitOf, partName, opacityOf, setOpacityOf, darkOf, setDarkOf, setVisible, isolate, resetOpacity, selectedMeshes, selectedCount, isSelected } from './model.js';
+import { groups, groupOf, setKind, setHidden, addToGroup, addMeshesToGroup, removeFromGroup, KINDS } from './poses.js';
 import { t } from './i18n.js';
 
 const $ = id => document.getElementById(id);
@@ -26,7 +26,10 @@ const ICON = {
 
 let ctx = null, box = null, S = null; // S: what the menu is open on
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const targetMeshes = () => S.scope === 'group' && S.g ? S.g.meshes : S.mesh ? unitOf(S.mesh) : [];
+// S.multi: the right click is on one of several chosen parts (Ctrl / Shift + click): the menu acts on all of them.
+const chosen = () => [...new Set(selectedMeshes().flatMap(unitOf))];
+const targetMeshes = () => S.scope === 'group' && S.g ? S.g.meshes : S.multi ? chosen() : S.mesh ? unitOf(S.mesh) : [];
+const nameOf = () => S.scope === 'group' && S.g ? S.g.name : S.multi ? t('opMany').replace('{n}', selectedCount()) : partName(S.mesh);
 const pct = a => Math.round(a * 100) + '%';
 
 export function initMenu(c) {
@@ -55,11 +58,12 @@ export function close() { S = null; ctx?.pivotDot?.(null); if (box) { box.hidden
 
 function open(x, y) {
   if (!model || !ctx.canUse()) return;
-  const mesh = meshAt(x, y);
-  if (mesh) pick(x, y); // the part is also chosen in the list
-  const g = mesh ? groupOf(mesh) : null, r = ctx.stage.getBoundingClientRect(), m = R + 40;
+  const mesh = meshAt(x, y), multi = !!mesh && selectedCount() > 1 && isSelected(mesh);
+  if (mesh && !multi) pick(x, y); // the part is also chosen in the list (on one of several chosen parts the choice stays)
+  const gs = multi ? new Set(selectedMeshes().map(groupOf)) : null; // several parts: a group only when they all belong to the same one
+  const g = multi ? (gs.size === 1 ? [...gs][0] || null : null) : mesh ? groupOf(mesh) : null, r = ctx.stage.getBoundingClientRect(), m = R + 40;
   const clamp = (v, size) => size < 2 * m ? size / 2 : Math.max(m, Math.min(size - m, v));
-  S = { mesh, g, scope: g ? 'group' : 'piece', cx: clamp(x - r.left, r.width), cy: clamp(y - r.top, r.height), fly: null, mode: 'go' };
+  S = { mesh, multi, g, scope: g ? 'group' : 'piece', cx: clamp(x - r.left, r.width), cy: clamp(y - r.top, r.height), fly: null, mode: 'go' };
   box.hidden = false; render(true);
 }
 
@@ -92,7 +96,7 @@ function render(anim) {
     });
   } else hub.append(el('span', '', S.mesh ? t('mPiece') : t('mNothing')));
   wrap.append(hub);
-  const tag = S.scope === 'group' && S.g ? `${S.g.name} · ${t('mPieces').replace('{n}', S.g.meshes.length)}` : S.mesh ? partName(S.mesh) : '';
+  const tag = S.scope === 'group' && S.g ? `${S.g.name} · ${t('mPieces').replace('{n}', S.g.meshes.length)}` : S.mesh ? nameOf() : '';
   if (tag) { const tg = el('div', 'rm-tag', tag); tg.title = tag; wrap.append(tg); }
   const list = items(), pos = [];
   list.forEach((it, i) => {
@@ -178,13 +182,13 @@ function flyPivot(f) {
 }
 function flyOpacity(f) {
   const ms = targetMeshes();
-  head(f, S.scope === 'group' && S.g ? S.g.name : partName(S.mesh));
+  head(f, nameOf());
   slider(f, t('mOpacity'), opacityOf(ms), v => setOpacityOf(ms, v));
   row(f, t('mAllOpaque'), { click: () => { resetOpacity(); redoFly(); } });
 }
 function flyLight(f) {
   const ms = targetMeshes(), v = darkOf(ms);
-  head(f, S.scope === 'group' && S.g ? S.g.name : partName(S.mesh));
+  head(f, nameOf());
   const seg = el('div', 'rm-seg');
   [[0, t('mLightOn')], [1, t('mLightOff')]].forEach(([k, lb]) => {
     const b = el('button', (k === 0) === (v <= 0) ? 'on' : '', lb); b.onclick = () => { setDarkOf(ms, k); redoFly(); }; seg.append(b);
@@ -199,20 +203,21 @@ function flyLight(f) {
 }
 function flyGroups(f) {
   const adding = S.mode === 'add' && S.mesh;
-  head(f, adding ? t('mAddTo') : t('mGoGroup'));
+  head(f, adding ? t(S.multi ? 'mAddToMany' : 'mAddTo').replace('{n}', selectedCount()) : t('mGoGroup'));
   groups.forEach(g => {
     const here = S.g === g;
     row(f, g.name, {
-      on: !adding && here, right: t('mPieces').replace('{n}', g.meshes.length), off: adding && here,
+      on: !adding && here, right: t('mPieces').replace('{n}', g.meshes.length), off: adding && (S.multi ? chosen().every(m => g.meshes.includes(m)) : here),
       click: () => {
-        if (adding) { addToGroup(g, S.mesh); close(); ctx.refresh(); }
+        if (adding) { if (S.multi) addMeshesToGroup(g, chosen()); else addToGroup(g, S.mesh); close(); ctx.refresh(); } // the parts stay chosen
         else { S.g = g; S.scope = 'group'; S.fly = null; render(); }
       }
     });
   });
   if (S.mesh && !adding) {
-    f.append(el('div', 'rm-sep')); row(f, t('mAddTo'), { right: '›', click: () => { S.mode = 'add'; redoFly(); } });
+    f.append(el('div', 'rm-sep')); row(f, t(S.multi ? 'mAddToMany' : 'mAddTo').replace('{n}', selectedCount()), { right: '›', click: () => { S.mode = 'add'; redoFly(); } });
     const own = groupOf(S.mesh);
-    if (own) row(f, t('mRemove').replace('{g}', own.name), { click: () => { removeFromGroup(own, S.mesh); close(); ctx.refresh(); } });
+    if (S.multi) { if (chosen().some(m => groupOf(m))) row(f, t('mRemoveMany'), { click: () => { chosen().forEach(m => { const o = groupOf(m); if (o) removeFromGroup(o, m); }); close(); ctx.refresh(); } }); }
+    else if (own) row(f, t('mRemove').replace('{g}', own.name), { click: () => { removeFromGroup(own, S.mesh); close(); ctx.refresh(); } });
   }
 }

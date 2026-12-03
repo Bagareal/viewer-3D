@@ -743,7 +743,6 @@ initMenu({
   pivot: g => {
     if (!g) return;
     if (g.kind === 'free') { hmode = 'rotate'; editGroup(g, true); return; }
-    if (g.kind !== 'none' && !confirm(t('mPivotAsk').replace('{k}', t('k_' + g.kind)))) return;
     if (panel === 'video' && g.kind === 'none') zeroKeys(g, move.keys.length);
     setKind(g, 'free');
     editGroup(g, false); startPicking('pivot');
