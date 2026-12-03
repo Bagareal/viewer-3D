@@ -87,6 +87,9 @@ function items() {
 function render(anim) {
   const keepFly = S.fly; box.innerHTML = '';
   const wrap = el('div', 'rm-wrap'); wrap.style.left = S.cx + 'px'; wrap.style.top = S.cy + 'px';
+  // Inside the fan (the hub and the space between it and the buttons) the side menu closes and the ring is back to normal.
+  const calm = () => { if (!S.fly) return; S.fly = null; hideFly(); ctx.pivotDot?.(null); wrap.querySelectorAll('.rm-it.on').forEach(o => o.classList.remove('on')); wrap.classList.remove('rm-flying'); };
+  const core = el('div', 'rm-core'); core.onmouseenter = calm; wrap.append(core);
   wrap.append(el('div', 'rm-ring'));
   // the middle: group or part (when the part is in a group), else its name
   const hub = el('div', 'rm-hub');
@@ -95,7 +98,7 @@ function render(anim) {
       const b = el('button', S.scope === k ? 'on' : '', lb); b.onclick = () => { if (S.scope !== k) { S.scope = k; S.fly = null; render(); } }; hub.append(b);
     });
   } else hub.append(el('span', '', S.mesh ? t('mPiece') : t('mNothing')));
-  wrap.append(hub);
+  hub.onmouseenter = calm; wrap.append(hub);
   const tag = S.scope === 'group' && S.g ? `${S.g.name} · ${t('mPieces').replace('{n}', S.g.meshes.length)}` : S.mesh ? nameOf() : '';
   if (tag) { const tg = el('div', 'rm-tag', tag); tg.title = tag; wrap.append(tg); }
   const list = items(), pos = [];

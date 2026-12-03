@@ -341,8 +341,12 @@ $('grpParts').onclick = () => { if (editing) { startSelect(editing); rotateBack(
 $('grpOk').onclick = () => {
   let name = $('grpName').value.trim();
   if (!name) { let n = groups.length + 1; while (groups.some(g => g.name === `${t('grpAuto')} ${n}`)) n++; name = `${t('grpAuto')} ${n}`; }
+  if (groups.some(g => g.name.trim().toLowerCase() === name.toLowerCase())) { // two groups never share a name (the choice of parts stays as it is)
+    $('grpNameErr').textContent = t('grpNameTaken').replace('{g}', name); $('grpNameErr').hidden = false; $('grpName').classList.add('bad'); $('grpName').focus(); $('grpName').select(); return;
+  }
   const g = finishSelect(name); $('grpName').value = ''; rotateBack(); editGroup(g);
 };
+$('grpName').oninput = () => { $('grpNameErr').hidden = true; $('grpName').classList.remove('bad'); };
 $('grpName').onkeydown = e => { if (e.key === 'Enter') $('grpOk').click(); };
 $('grpCancel').onclick = () => { endSelect(); rotateBack(); };
 $('grpMaybe').onclick = addMaybe;
