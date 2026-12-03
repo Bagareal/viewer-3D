@@ -204,7 +204,7 @@ cv.addEventListener('pointerup', e => {
   if (sceneActive()) { // Photo: the product is moved by scene.js; a plain click still picks the pivot, or ends what was being done in the empty
     const tap = down && down.b === 0 && !down.giz && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
     if (tap && picking === 'pivot') { const h = surfaceHit(e.clientX, e.clientY); if (h) usePivot(h); else clearHandles(); }
-    else if (tap && !(e.ctrlKey || e.metaKey) && !meshAt(e.clientX, e.clientY)) clearHandles();
+    else if (tap && !(e.ctrlKey || e.metaKey || e.shiftKey) && !meshAt(e.clientX, e.clientY)) clearHandles();
     down = null; return;
   }
   const click = down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
@@ -220,7 +220,7 @@ cv.addEventListener('pointerup', e => {
     if (picking === 'pivot') { const h = surfaceHit(e.clientX, e.clientY); if (h) usePivot(h); else clearHandles(); down = null; return; }
     const p = pointAt(e.clientX, e.clientY); if (p) usePoint(p); else clearHandles(); down = null; return;
   }
-  const more = e.ctrlKey || e.metaKey; // Ctrl (Cmd) + click: add the part to the choice, or take it out
+  const more = e.ctrlKey || e.metaKey || e.shiftKey; // Ctrl (Cmd) or Shift + click on the model: add the part to the choice, or take it out
   if (click && pick(e.clientX, e.clientY, more)) {
     if (panel === 'help') showPanel('model');
     editGroup(selectedCount() === 1 ? groupOf(picked) || null : null); // a part of a group: that group; any other part: nothing stays chosen before

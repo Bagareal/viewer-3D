@@ -65,14 +65,14 @@ Puts the grey product into a photo of a setting, with the photo's perspective. S
 
 ## Undo and selection
 - **Ctrl + Z** undoes the last change, **Ctrl + Y** (or **Ctrl + Shift + Z**) does it again; the **↶ ↷** buttons at the top left of the view do the same. It covers hidden parts, opacity, interior light, the exploded view, the product's position, groups and their moves (including the amounts at each keyframe), saved views, My moves, the keyframes being edited and the Photo scene. The camera (orbit, zoom) and the look settings are not part of it. One slider drag is one step. Opening another file starts the list again.
-- **Ctrl + click** (Cmd + click on a Mac) on a part, on the model or in the list, adds it to the choice or takes it out; **Shift + click** on a name in the list chooses the range from the last one clicked. The part opacity and the interior light then act on all the chosen parts, and **New group** in the right-click menu takes them all.
+- **Ctrl + click** (Cmd + click on a Mac) or **Shift + click** on a part of the model adds it to the choice or takes it out; in the list, **Ctrl + click** on a name does the same and **Shift + click** chooses the range from the last one clicked. The part opacity and the interior light then act on all the chosen parts, and **New group** in the right-click menu takes them all.
 
 ### Shortcuts
 | Keys | What it does |
 | --- | --- |
 | Ctrl + Z | Undo |
 | Ctrl + Y, Ctrl + Shift + Z | Redo |
-| Ctrl (Cmd) + click | Add a part to the choice, or take it out |
+| Ctrl (Cmd) or Shift + click on the model, Ctrl + click in the list | Add a part to the choice, or take it out |
 | Shift + click on a name | Choose the range of parts from the last one clicked |
 | Esc | End what you were doing (group being made, pivot, handles, menu) |
 | Left drag, wheel, wheel button, right click | Orbit, zoom, pan, menu |
