@@ -30,7 +30,8 @@ function faded(m, base) {
   c.transparent = true; c.opacity = base.opacity * op; c.depthWrite = false;
   return c;
 }
-const matOf = m => faded(m, lit.has(m) ? hiMat : tint.get(m) === 'sel' ? selMat : tint.get(m) === 'maybe' ? maybeMat : view.colors && m.userData.orig ? m.userData.orig : greyMat);
+let picks = new Set(); // the parts chosen now (several with Ctrl or Shift + click): they stay orange on the model
+const matOf = m => faded(m, lit.has(m) || picks.has(m) ? hiMat : tint.get(m) === 'sel' ? selMat : tint.get(m) === 'maybe' ? maybeMat : view.colors && m.userData.orig ? m.userData.orig : greyMat);
 export function applyMaterials() { if (model) model.traverse(o => { if (o.isMesh) o.material = matOf(o); }); invalidate(); }
 function highlight(meshes, on) { meshes.forEach(m => { on ? lit.add(m) : lit.delete(m); m.material = matOf(m); }); invalidate(); }
 
@@ -67,7 +68,7 @@ export function setModel(obj, tree, groups, name) {
   holder.add(obj);
   try { normalize(); } catch (e) { holder.remove(obj); dispose(obj); if (old) { holder.add(old); normalize(); } throw e; }
   if (old) dispose(old);
-  model = obj; picked = null; lit.clear(); tint.clear(); applyMaterials();
+  model = obj; picked = null; lit.clear(); tint.clear(); picks = new Set(); applyMaterials();
   meshList = []; obj.traverse(o => { if (o.isMesh) meshList.push(o); });
   buildParts(tree || treeFromObject(obj, groups)); saveHome();
   orientKey = name || null;
@@ -156,7 +157,11 @@ export const rowGroupHook = { fn: null };
 const selRows = new Set(); let anchor = null;
 const opOf = ms => ms.length ? Math.min(...ms.map(m => m.userData.op ?? 1)) : 1;
 const selMeshes = () => [...new Set([...selRows].flatMap(r => allMeshes(r.node)))];
-const markPicked = () => rows.forEach(r => r.line.classList.toggle('picked', selRows.has(r)));
+const markPicked = () => {
+  rows.forEach(r => r.line.classList.toggle('picked', selRows.has(r)));
+  const was = picks; picks = new Set(); selRows.forEach(r => allMeshes(r.node).forEach(m => picks.add(m)));
+  new Set([...was, ...picks]).forEach(m => { if (m.isMesh) m.material = matOf(m); }); invalidate();
+};
 function selectRow(row, how) {
   if (how === 'range' && anchor && anchor !== row) {
     const list = rows.filter(r => r.node.meshes.length && (r.el.offsetParent !== null || r === row || r === anchor)), i = list.indexOf(anchor), j = list.indexOf(row);

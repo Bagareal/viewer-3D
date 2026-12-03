@@ -1,7 +1,7 @@
 // Wires the interface to the viewer.
 import { THREE, view, renderer, ctr, cam, sphere, place, resize, setFocal, setRatio, zoomLevel, setZoom, getPose, setPose, refreshLook, ao, snapshot, invalidate, afterDraw, setCamera } from './viewer.js';
 import { model, picked, setModel, applyMaterials, showAll, expandAll, filterParts, applyExplode, setExplodeMode, turn90, setFrontFromView, resetOrientation, spin, resetSpin, pick, pointAt, meshAt, surfaceHit, listHook, rowGroupHook, relabelParts, setPartOpacity, resetOpacity, setPartDark, resetDark, deselect, selectedMeshes, selectedCount, isSelected, getModelState, setModelState, explodeMode } from './model.js';
-import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, removeFromGroup, addMeshesToGroup, forgottenFor, markParts, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts, getGroupState, setGroupState, showPivotDot } from './poses.js';
+import { groups, sel as gsel, startSelect, endSelect, toggleMesh, toggleMeshes, addMaybe, rectSelect, finishSelect, setKind, setParam, flip, setAmount, restAll, removeGroup, setHidden, groupOf, showGizmo, onGizmoEnd, setPivotAt, resetPivot, gizmoBusy, gizmoMode, resetFree, changed, moving, valueAt, setKey, freezeKeys, addToGroup, keysInsert, keysRemove, keysMove, removeFromGroup, addMeshesToGroup, forgottenFor, markParts, useMove, dropMove, zeroKeys, zeroAllKeys, restGroup, partsSig, partsStatic, partsAt, keepParts, getGroupState, setGroupState, showPivotDot, setFrameSource } from './poses.js';
 import { loadFile, extOf, isCad, STEP_LIMIT } from './loaders.js';
 import { LANGS, t, getLang, setLang } from './i18n.js';
 import { relabelCube } from './gizmo.js';
@@ -325,13 +325,14 @@ function drawGroups() {
   drawVideoParts();
 }
 changed.push(drawGroups);
-// In the Video, moving a group with its handle sets that group at the selected frame (the handle shows the full move).
+// In the Video, moving a group with its handle sets the pose of that group at the selected frame only; the other frames keep theirs.
 const posed = new Set(); // moved with no frame selected: they take the frame added next
 onGizmoEnd.push(g => {
   if (!g || panel !== 'video' || !model) return;
   if (sel < 0) { posed.add(g); return; }
-  setKey(g, sel, 1, move.keys.length - 1); queueThumbs(); drawVideoParts();
+  queueThumbs(); drawVideoParts(); // the pose was kept for this keyframe only (poses.js)
 });
+setFrameSource(() => panel === 'video' && model && sel >= 0 ? { i: sel, n: move.keys.length - 1 } : null);
 seg('grpTools', [{ v: 'click', key: 'grpToolClick' }, { v: 'rect', key: 'grpToolRect' }], 'click', v => { gsel.tool = v; rotateBack(); drawGroups(); });
 seg('grpKinds', ['none', 'hinge', 'flap', 'slide', 'free'].map(v => ({ v, key: 'k_' + v })), 'none', v => { if (editing) { handles = v === 'free'; hmode = 'translate'; setKind(editing, v); drawGroups(); } });
 seg('grpFreeModes', [{ v: 'translate', key: 'grpFreeMove' }, { v: 'rotate', key: 'grpFreeRot' }], 'translate', v => { hmode = v; handles = true; drawGroups(); });
