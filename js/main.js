@@ -239,7 +239,7 @@ function drawRect(x0, y0, x1, y1) {
 let editing = null; // the group whose moves are shown
 let handles = false, hmode = 'translate'; // the 3D handle (arrows or rings) of a free move: shown on request, gone on a click in the empty
 const rotateBack = () => { ctr.enableRotate = axis === 'free' && !(gsel.on && gsel.tool === 'rect'); $('stage').classList.toggle('selecting', gsel.on); };
-function editGroup(g, on) { editing = g; handles = on ?? (!!g && g.kind === 'free'); // the handle of a free move shows the same way in every tab if (!handles) hmode = 'translate'; drawGroups(); }
+function editGroup(g, on) { editing = g; handles = on ?? (!!g && g.kind === 'free'); if (!handles) hmode = 'translate'; drawGroups(); } // the handle of a free move shows the same way in every tab
 // A click in the empty (or Esc) takes the handle, the pivot cross and the like off the view; the group keeps its pivot.
 // Like in Fusion: a click in the empty ends what was being done; nothing stays active behind it.
 function clearHandles() {
