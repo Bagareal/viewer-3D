@@ -78,7 +78,7 @@ function items() {
   return [
     { id: 'new', ic: 'plus', lb: t('mNew'), on: true, act: () => ctx.newGroup(S.mesh) },
     { id: 'groups', ic: 'groups', lb: t('mGroups'), on: groups.length > 0, fly: flyGroups },
-    { id: 'move', ic: 'move', lb: t('mMove'), on: !!g, fly: flyMove, why: 'mNeedGroup' },
+    { id: 'move', ic: 'move', lb: t('mMove'), on: !!g, fly: flyMove, act: g && g.kind === 'free' ? () => ctx.handles(g, 'translate') : null, why: 'mNeedGroup' }, // a click on a free move: the arrows, menu closed
     { id: 'pivot', ic: 'pivot', lb: t('mPivot'), on: !!g, fly: flyPivot, act: () => ctx.pivot(g), why: 'mNeedGroup' }, // a click: the rings; hover: the pivot's own menu
     { id: 'op', ic: 'op', lb: t('mOpacity'), on: any, fly: flyOpacity },
     { id: 'light', ic: 'light', lb: t('mLight'), on: any, fly: flyLight },
@@ -169,7 +169,7 @@ function slider(f, label, value, oninput, disabled) {
 function flyMove(f) {
   const g = S.g; if (!g) return;
   head(f, g.name);
-  KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { ctx.prepKind(g, k); setKind(g, k); ctx.handles(g, k === 'free' ? 'translate' : null); ctx.reapply(); ctx.refresh(); render(); } })); // the ring is drawn again: Pivot is on for a free move
+  KINDS.forEach(k => row(f, t('k_' + k), { on: g.kind === k, right: g.kind === k ? '✓' : '', click: () => { ctx.prepKind(g, k); setKind(g, k); ctx.handles(g, k === 'free' ? 'translate' : null); ctx.reapply(); ctx.refresh(); if (k === 'free') close(); else render(); } })); // the ring is drawn again: Pivot is on for a free move
   const here = ctx.frameHere();
   slider(f, here ? t('mAmountHere') : t('mAmount'), ctx.amountOf(g), a => ctx.setAmountOf(g, a), g.kind === 'none' || g.kind === 'free');
   if (g.kind === 'free') { // the 3D handle of a free move: arrows or rings around the pivot it already has, or a new pivot
