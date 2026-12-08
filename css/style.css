@@ -352,3 +352,4 @@ button.pick.on{background:var(--accent);color:var(--ink);border-color:var(--acce
 #gpick button{display:flex;justify-content:space-between;gap:12px;width:100%;padding:5px 8px;border:0;border-radius:6px;background:none;color:var(--text);font-size:12.5px;text-align:left}
 #gpick button:hover{background:#4a3c1f;box-shadow:inset 3px 0 var(--accent)}
 #gpick .gh{padding:2px 8px 4px;font-size:11px;color:var(--mute)}
+.expcol{margin:8px 0;font-size:12px}

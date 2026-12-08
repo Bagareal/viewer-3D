@@ -640,6 +640,7 @@ async function exportMove(wantFrames, wantVideo) {
       const { blob, mask, bw, alpha } = await snapshot(longSide, true);
       const stem = `${base}_${i + 1}`, name = `${stem}.${blob.type === 'image/png' ? 'png' : 'jpg'}`;
       files.push({ name, blob }, { name: `${stem}_mask.png`, blob: mask }, { name: `${stem}_mask_bw.png`, blob: bw }); names.push(name);
+      const col = await coloredShot(longSide); if (col) files.push({ name: `${stem}_colors.${col.type === 'image/png' ? 'png' : 'jpg'}`, blob: col });
       if (alpha) files.push({ name: `${stem}_mask_alpha.png`, blob: alpha });
     }
     let video = null;
@@ -662,6 +663,14 @@ $('expVideo').onclick = () => exportMove(false, true);
 $('expEvery').onclick = () => exportMove(true, true);
 
 // ---------- saving the image
+// Option: with the Render style, the exports also hold the same image with a colour for every part (for whoever has to understand the parts; the grey one is the one for the generator).
+let withColors = false;
+['expColors', 'expColorsV'].forEach(id => { $(id).onchange = e => { withColors = e.target.checked; $('expColors').checked = $('expColorsV').checked = withColors; }; });
+async function coloredShot(side) {
+  if (!withColors || view.style !== 'shaded') return null;
+  view.style = 'parts'; applyMaterials();
+  try { return (await snapshot(side, false)).blob; } finally { view.style = 'shaded'; applyMaterials(); }
+}
 seg('sizes', [2000, 3000, 4000].map(v => ({ v, label: v + ' px' })), longSide, v => { longSide = v; });
 $('save').onclick = async () => {
   if (!model) return;
@@ -671,6 +680,7 @@ $('save').onclick = async () => {
     const tag = { shaded: 'POV', depth: 'depth', lines: 'lines', parts: 'colors' }[view.style], stem = `${withView(baseName())}_${tag}`;
     const files = [{ name: `${stem}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, blob }, { name: `${stem}_mask.png`, blob: mask }, { name: `${stem}_mask_bw.png`, blob: bw }];
     if (alpha) files.push({ name: `${stem}_mask_alpha.png`, blob: alpha });
+    const col = await coloredShot(longSide); if (col) files.push({ name: `${stem}_colors.${col.type === 'image/png' ? 'png' : 'jpg'}`, blob: col });
     download(await zip(files), `${stem}.zip`);
     $('savemsg').textContent = `${t('savedMsg')}${stem}.zip (${W} × ${H} px)`;
   } finally { $('save').disabled = false; }
