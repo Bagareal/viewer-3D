@@ -160,6 +160,15 @@ $('viewSave').onclick = () => {
   if (!name) { let n = views.length + 1; while (views.some(v => v.name === `${t('viewAuto')} ${n}`)) n++; name = `${t('viewAuto')} ${n}`; }
   views = views.filter(v => v.name !== name); views.push({ name, ...getPose() }); $('viewName').value = ''; storeViews();
 };
+// Name of the saved view the camera is on right now (same place, same lens), for the names of exported files; '' when the camera is somewhere else.
+// The automatic names (Vue / View / Vista 3) become View-3 in every language; a name typed by the person stays as typed.
+function viewTag() {
+  if (!model) return '';
+  const p = getPose(), near = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 1e-3);
+  const v = views.find(o => near(p.pos, o.pos) && near(p.target, o.target) && Math.abs(p.focal - (o.focal || 50)) < .01 && (p.ratio || 0) === (o.ratio || 0));
+  return v ? v.name.replace(/^(Vue|View|Vista) (\d+)$/, 'View-$2').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') : '';
+}
+const withView = base => { const v = viewTag(); return v ? `${base}_${v}` : base; };
 $('viewName').onkeydown = e => { if (e.key === 'Enter') $('viewSave').click(); };
 $('viewExport').onclick = () => download(new Blob([JSON.stringify({ viewer3d: 1, views }, null, 1)], { type: 'application/json' }), 'viewer3d_views.json');
 $('viewImport').onclick = () => $('viewFile').click();
@@ -656,7 +665,7 @@ $('save').onclick = async () => {
   $('save').disabled = true;
   try {
     const { blob, mask, bw, alpha, W, H } = await snapshot(longSide, true);
-    const tag = { shaded: 'POV', depth: 'depth', lines: 'lines' }[view.style], stem = `${baseName()}_${tag}`;
+    const tag = { shaded: 'POV', depth: 'depth', lines: 'lines' }[view.style], stem = `${withView(baseName())}_${tag}`;
     const files = [{ name: `${stem}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, blob }, { name: `${stem}_mask.png`, blob: mask }, { name: `${stem}_mask_bw.png`, blob: bw }];
     if (alpha) files.push({ name: `${stem}_mask_alpha.png`, blob: alpha });
     download(await zip(files), `${stem}.zip`);
@@ -730,7 +739,7 @@ function buildHelp() {
 }
 
 // ---------- start
-bindScene({ base: baseName, file: () => fileName, download });
+bindScene({ base: () => withView(baseName()), file: () => fileName, download });
 labels(); lookChanged(); overlay(); resize();
 new THREE.Box3(new THREE.Vector3(-.1, 0, -.1), new THREE.Vector3(.1, .3, .1)).getBoundingSphere(sphere);
 place(view.dir);
