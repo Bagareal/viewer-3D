@@ -31,8 +31,11 @@ function faded(m, base) {
   return c;
 }
 let picks = new Set(); // the parts chosen now (several with Ctrl or Shift + click): they stay orange on the model
-const matOf = m => faded(m, lit.has(m) || picks.has(m) ? hiMat : tint.get(m) === 'sel' ? selMat : tint.get(m) === 'maybe' ? maybeMat : view.colors && m.userData.orig ? m.userData.orig : greyMat);
-export function applyMaterials() { if (model) model.traverse(o => { if (o.isMesh) o.material = matOf(o); }); invalidate(); }
+// Style Colors: every part has its own colour (hue steps by the golden angle, so neighbours in the list are far apart; same lightness as the grey, so the shading still shows the shape).
+// The number of a part is its place in the model, so the colours are the same every time for the same model.
+const partMat = m => m.userData.pm || (m.userData.pm = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(((m.userData.pn || 0) * 137.508 % 360) / 360, .6, .6), roughness: .6, metalness: 0, side: THREE.DoubleSide }));
+const matOf = m => faded(m, lit.has(m) || picks.has(m) ? hiMat : tint.get(m) === 'sel' ? selMat : tint.get(m) === 'maybe' ? maybeMat : view.style === 'parts' ? partMat(m) : view.colors && m.userData.orig ? m.userData.orig : greyMat);
+export function applyMaterials() { if (model) { let n = 0; model.traverse(o => { if (o.isMesh) { o.userData.pn = n++; o.material = matOf(o); } }); } invalidate(); }
 function highlight(meshes, on) { meshes.forEach(m => { on ? lit.add(m) : lit.delete(m); m.material = matOf(m); }); invalidate(); }
 
 function dispose(obj) {

@@ -421,10 +421,10 @@ function lookChanged() {
   $('colorField').classList.toggle('off', view.style !== 'shaded');
   $('bgField').classList.toggle('off', view.style === 'depth');
   [...$('bgs').children].forEach(b => b.classList.toggle('off', view.style === 'lines' && b.value === '"grey"'));
-  $('floorLabel').classList.toggle('off', view.style !== 'shaded' || view.bg === 'none');
+  $('floorLabel').classList.toggle('off', !(view.style === 'shaded' || view.style === 'parts') || view.bg === 'none');
   refreshLook();
 }
-seg('styles', [{ v: 'shaded', key: 'stShaded' }, { v: 'depth', key: 'stDepth' }, { v: 'lines', key: 'stLines' }], view.style, v => { view.style = v; lookChanged(); });
+seg('styles', [{ v: 'shaded', key: 'stShaded' }, { v: 'depth', key: 'stDepth' }, { v: 'lines', key: 'stLines' }, { v: 'parts', key: 'stParts' }], view.style, v => { view.style = v; applyMaterials(); lookChanged(); });
 seg('colors', [{ v: false, key: 'colGrey' }, { v: true, key: 'colOrig' }], view.colors, v => { view.colors = v; applyMaterials(); lookChanged(); });
 seg('bgs', [{ v: 'grey', key: 'bgGrey' }, { v: 'white', key: 'bgWhite' }, { v: 'none', key: 'bgNone' }], view.bg, v => { view.bg = v; lookChanged(); });
 $('floor').onchange = e => { view.floor = e.target.checked; lookChanged(); };
@@ -665,7 +665,7 @@ $('save').onclick = async () => {
   $('save').disabled = true;
   try {
     const { blob, mask, bw, alpha, W, H } = await snapshot(longSide, true);
-    const tag = { shaded: 'POV', depth: 'depth', lines: 'lines' }[view.style], stem = `${withView(baseName())}_${tag}`;
+    const tag = { shaded: 'POV', depth: 'depth', lines: 'lines', parts: 'colors' }[view.style], stem = `${withView(baseName())}_${tag}`;
     const files = [{ name: `${stem}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, blob }, { name: `${stem}_mask.png`, blob: mask }, { name: `${stem}_mask_bw.png`, blob: bw }];
     if (alpha) files.push({ name: `${stem}_mask_alpha.png`, blob: alpha });
     download(await zip(files), `${stem}.zip`);

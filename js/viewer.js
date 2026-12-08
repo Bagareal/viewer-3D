@@ -234,7 +234,7 @@ function drawDark() {
 function draw() {
   const clear = view.bg === 'none';
   renderer.setRenderTarget(null);
-  if (view.style === 'shaded') {
+  if (view.style === 'shaded' || view.style === 'parts') {
     // The view is always on the dark stage (CSS); the chosen background only goes into saved images, video and exports.
     floor.visible = view.floor && !clear; floor.material.color.setHex(capturing ? 0xd8d8d5 : 0x30343a);
     scene.background = clear || !capturing ? null : view.bg === 'white' ? WHITE : GREY;
@@ -367,7 +367,7 @@ export async function snapshot(longSide, withMask = false) {
   let blob, mask = null, bw = null, alpha = null;
   try {
     drawCapture();
-    const png = view.style !== 'shaded' || view.bg === 'none';
+    const png = !(view.style === 'shaded' || view.style === 'parts') || view.bg === 'none';
     blob = await new Promise(res => renderer.domElement.toBlob(res, png ? 'image/png' : 'image/jpeg', .95));
     if (withMask) ({ mask, bw, alpha } = await maskBlobs(W, H));
   } finally { endCapture(); }
