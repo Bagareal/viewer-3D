@@ -160,10 +160,13 @@ $('viewSave').onclick = () => {
   if (!name) { let n = views.length + 1; while (views.some(v => v.name === `${t('viewAuto')} ${n}`)) n++; name = `${t('viewAuto')} ${n}`; }
   views = views.filter(v => v.name !== name); views.push({ name, ...getPose() }); $('viewName').value = ''; storeViews();
 };
-// Name of the saved view the camera is on right now (same place, same lens), for the names of exported files; '' when the camera is somewhere else.
+// Name of the quick view that is lit, or of the saved view the camera is on right now (same place, same lens), for the names of exported files; '' when the camera is somewhere else.
 // The automatic names (Vue / View / Vista 3) become View-3 in every language; a name typed by the person stays as typed.
+const PRESET_TAGS = ['Front', '3-4-left', '3-4-right', 'Side-left', 'Side-right', 'High-angle-left', 'High-angle-right', 'Low-angle-left', 'Low-angle-right', 'Back', 'Back-3-4-left', 'Back-3-4-right']; // file names of the quick views, the same in every language
 function viewTag() {
   if (!model) return '';
+  const on = [...$('presets').children].findIndex(b => b.classList.contains('on')); // a quick view is lit until the camera is moved by hand or zoomed
+  if (on >= 0 && PRESET_TAGS[on]) return PRESET_TAGS[on];
   const p = getPose(), near = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 1e-3);
   const v = views.find(o => near(p.pos, o.pos) && near(p.target, o.target) && Math.abs(p.focal - (o.focal || 50)) < .01 && (p.ratio || 0) === (o.ratio || 0));
   return v ? v.name.replace(/^(Vue|View|Vista) (\d+)$/, 'View-$2').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') : '';
