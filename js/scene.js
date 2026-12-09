@@ -11,6 +11,7 @@ import { model, applyMaterials } from './model.js';
 import { gizmoBusy } from './poses.js';
 import { t } from './i18n.js';
 import { zip } from './zip.js';
+import { scaleImage } from './scale.js';
 
 const $ = id => document.getElementById(id), stage = $('stage');
 export const IMAGES = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'];
@@ -429,6 +430,7 @@ async function exportScene() {
       { name: `${base}.json`, blob: new Blob([JSON.stringify(sceneData(W, H), null, 1)], { type: 'application/json' }) }
     ];
     if (alpha) files.splice(5, 0, { name: `${base}_mask_alpha.png`, blob: alpha });
+    const sc = await scaleImage(Math.max(photo.w, photo.h)); if (sc) files.push({ name: `${base}_scale.jpg`, blob: sc });
     hooks.download(await zip(files), `${base}.zip`);
     msg.textContent = t('scDone').replace('{name}', `${base}.zip`).replace('{w}', W).replace('{h}', H) + (same ? '' : t('scSmaller'));
   } catch (e) { console.error(e); msg.textContent = String(e.message || e); }

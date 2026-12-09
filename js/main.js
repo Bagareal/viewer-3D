@@ -8,6 +8,7 @@ import { relabelCube } from './gizmo.js';
 import { MOVES, goToKey, play, playing, stop, aimedPoints, keyFromCamera, toCustom, validMove } from './moves.js';
 import { VIDEO_SIZES, recordMove, videoSupported } from './video.js';
 import { zip } from './zip.js';
+import { initScale, scaleImage } from './scale.js';
 import { serverInfo, convertOnServer, explain, savedPass, savePass } from './remote.js';
 import { initMenu, menuOpen } from './menu.js';
 import { IMAGES, sceneActive, setSceneMode, loadPhoto, applySceneJson, bindScene, drawControls, getSceneState, setSceneState } from './scene.js';
@@ -94,7 +95,7 @@ async function openFile(file) {
   const inScene = panel === 'scene'; if (inScene) setSceneMode(false);
   try {
     const { obj, tree, groups } = await loadFile(file, s => overlay('busy', s));
-    setModel(obj, tree, groups, file.name);
+    setModel(obj, tree, groups, file.name); initScale(file.name, ext);
     fileName = file.name; side.classList.remove('nomodel'); expanded = false; editing = null;
     labels(); overlay(); resetHistory();
     if (panel === 'file') showPanel('model'); // next step once the file is open
@@ -635,6 +636,7 @@ async function exportMove(wantFrames, wantVideo) {
   stopMove(); exportButtons.forEach(id => $(id).disabled = true);
   try {
     const names = [], files = [], base = `${baseName()}_${moveId(move)}`;
+    const sc = await scaleImage(longSide); if (sc) files.push({ name: `${baseName()}_scale.jpg`, blob: sc });
     if (wantFrames) for (let i = 0; i < move.keys.length; i++) {
       toKey(i);
       const { blob, mask, bw, alpha } = await snapshot(longSide, true);
@@ -681,6 +683,7 @@ $('save').onclick = async () => {
     const files = [{ name: `${stem}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, blob }, { name: `${stem}_mask.png`, blob: mask }, { name: `${stem}_mask_bw.png`, blob: bw }];
     if (alpha) files.push({ name: `${stem}_mask_alpha.png`, blob: alpha });
     const col = await coloredShot(longSide); if (col) files.push({ name: `${stem}_colors.${col.type === 'image/png' ? 'png' : 'jpg'}`, blob: col });
+    const sc = await scaleImage(longSide); if (sc) files.push({ name: `${baseName()}_scale.jpg`, blob: sc });
     download(await zip(files), `${stem}.zip`);
     $('savemsg').textContent = `${t('savedMsg')}${stem}.zip (${W} × ${H} px)`;
   } finally { $('save').disabled = false; }

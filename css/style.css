@@ -93,10 +93,11 @@ h2{font-size:12px;font-weight:600;color:var(--soft);margin:0;display:flex;justif
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .row.nowrap{flex-wrap:nowrap}.row.between{justify-content:space-between}
 
-button,select,input[type=text],input[type=search],input[type=password]{font:inherit;color:var(--text);background:var(--raise);border:1px solid var(--line2);border-radius:6px;padding:6px 10px}
+button,select,input[type=text],input[type=search],input[type=password],input[type=number]{font:inherit;color:var(--text);background:var(--raise);border:1px solid var(--line2);border-radius:6px;padding:6px 10px}
 button{cursor:pointer}
 button:hover,select:hover{border-color:#737a83}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=number]{width:110px;background:#1c1e21}
 input[type=text],input[type=search],input[type=password]{width:100%;min-width:0;background:#1c1e21}
 input::placeholder{color:#7d8187}
 select{padding:4px 6px;cursor:pointer}

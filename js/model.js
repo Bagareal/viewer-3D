@@ -49,6 +49,9 @@ function dispose(obj) {
 }
 
 // ---------- placing the model on the floor
+// Size of the product at rest, as stands now (file units: scene units), and a hook called when it changes (real size field).
+export const restSize = new THREE.Vector3();
+export const restHook = { fn: null };
 function normalize() {
   holder.position.set(0, 0, 0); holder.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(holder), c = b.getCenter(new THREE.Vector3());
@@ -56,6 +59,7 @@ function normalize() {
   new THREE.Box3().setFromObject(holder).getBoundingSphere(sphere);
   if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) throw new Error(t('empty'));
   floor.scale.setScalar(sphere.radius * 1.6);
+  new THREE.Box3().setFromObject(holder).getSize(restSize); restHook.fn?.();
 }
 const saveHome = () => { homeQ = model.quaternion.clone(); homeP = model.position.clone(); };
 
